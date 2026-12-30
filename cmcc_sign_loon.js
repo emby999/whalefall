@@ -1,5 +1,6 @@
 // 中国移动签到 Loon 版（多账号，含分身）
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次。
+// v2.3.12 Loon 四条任务行 argument 数组模式 sign 补 signOnly（此前 Loon 每日签到行也跑限时秒杀段，与 QX argument=sign 不一致）；异常格式化避免 [object Object]。
 // v2.3.11 QX 任务分开：argument=sign 只跑签到+周三打卡+AI豆日常（不含周末抽奖/限时秒杀），wedgrab 只周三抢券，draw 只周末抽奖。
 // v2.3.10 多账号抓参修复：jwt/h5 等无手机号的抓参按最近抓参号归属，不再滞留 _pending 串到下一个号；通知节流按账号隔离，新号首次抓参必弹。
 // QX 兼容修复 v2.3.9：兼容层改 globalThis 赋值，不再 var 声明遮蔽 QX 原生 $prefs/$notify/$task（QX 用原生，Loon 才注入 shim）。
@@ -21,7 +22,7 @@ if (typeof $task === "undefined" && typeof $httpClient !== "undefined") {
         var req = { url: opt.url, headers: opt.headers || {}, timeout: 30000, "auto-cookie": false };
         if (opt.body != null) req.body = opt.body;
         var cb = function (err, resp, body) {
-          if (err) { reject(new Error(String(err))); return; }
+          if (err) { reject(new Error(cmccError(err))); return; }
           resolve({ statusCode: resp && resp.status ? resp.status : 200, headers: (resp && resp.headers) || {}, body: body || "" });
         };
         if (method === "post") $httpClient.post(req, cb); else $httpClient.get(req, cb);
@@ -236,7 +237,12 @@ const CMCC_TOK_IV = "9791027341711819";
 const CMCC_SALT = "Leadeon/SecurityOrganization";
 
 function cmccError(err) {
-    return (err && (err.message || err.error)) || String(err || "未知错误");
+    if (!err) return "未知错误";
+    if (typeof err === "string") return err;
+    if (err.message) return String(err.message);
+    if (err.error) return typeof err.error === "string" ? err.error : cmccError(err.error);
+    try { var j = JSON.stringify(err); if (j && j !== "{}") return j; } catch (e) {}
+    return "未知错误";
 }
 
 function cmccLog(text) {
@@ -2417,7 +2423,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         __opts.seckill = __on(__a.arg9, false);
         if (__a.mode === 'draw') { __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true }; }
         if (__a.mode === 'wedgrab') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true }; }
-        if (__a.mode === 'sign') { __opts.games = false; }
+        if (__a.mode === 'sign') { __opts.games = false; __opts.signOnly = true; }
     } else if (typeof $argument !== "undefined" && $argument) {
         var __mode = String($argument);
         if (__mode === "sign") __opts = { wed: true, games: false, aiTasks: true, gold: false, seed: true, seckill: false, signOnly: true };
