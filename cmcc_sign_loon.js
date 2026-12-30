@@ -2412,6 +2412,8 @@ function cmccRewrite() {
 
 if (typeof $request === "undefined" && typeof $response === "undefined") {
     var __opts = { wed: true, games: true, aiTasks: true, gold: false, seed: true, seckill: false };
+    var __hashMode = "";
+    try { var __sp = (typeof $environment !== "undefined" && $environment && $environment.sourcePath) || ""; var __hm = /#(sign|wedgrab|draw|wed|games)(?:$|[&?])/.exec(String(__sp)); if (__hm) __hashMode = __hm[1]; } catch (e) {}
     if (typeof $argument !== "undefined" && $argument && typeof $argument === "object") {
         var __on = function (v, dflt) { return v === undefined || v === null ? dflt : (v !== false && String(v) !== "false"); };
         var __a = Array.isArray($argument) ? { arg4: $argument[0], arg5: $argument[1], arg6: $argument[2], arg7: $argument[3], arg8: $argument[4], arg9: $argument[5], mode: $argument[6] } : $argument;
@@ -2424,8 +2426,8 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         if (__a.mode === 'draw') { __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true }; }
         if (__a.mode === 'wedgrab') { __opts = { wed:false, games:false, aiTasks:false, gold:false, seed:false, seckill:false, wedgrabOnly:true }; }
         if (__a.mode === 'sign') { __opts.games = false; __opts.signOnly = true; }
-    } else if (typeof $argument !== "undefined" && $argument) {
-        var __mode = String($argument);
+    } else if (__hashMode || (typeof $argument !== "undefined" && $argument)) {
+        var __mode = __hashMode || String($argument);
         if (__mode === "sign") __opts = { wed: true, games: false, aiTasks: true, gold: false, seed: true, seckill: false, signOnly: true };
         else if (__mode === "wed") __opts = { wed: true, games: false, signOnly: false };
         else if (__mode === "games") __opts = { wed: false, games: true };
