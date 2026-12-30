@@ -3,12 +3,12 @@
 #!author = 怎么肥事
 #!update = 2026-12-30
 
-# 以下 host/ip-cidr 为分流规则：重写订阅不一定加载，需在 QX 分流订阅或本地规则中生效
+# 以下 host 为分流规则（IP段已移除：共用CDN误杀商品接口）：重写订阅不一定加载，需在 QX 分流订阅或本地规则中生效
 host, titan.pinduoduo.com, reject
 host, titan-mt.pinduoduo.com, reject
 
-^https:\/\/api\.pinduoduo\.com\/api\/alexa\/homepage\/hub(\/refresh)?\? url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/Pinduoduo.js?v=1.1.1
-^https:\/\/api\.pinduoduo\.com\/api\/(aquarius|flow)\/hungary\/(window\/)?global\/ url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/Pinduoduo.js?v=1.1.1
-^https:\/\/api\.pinduoduo\.com\/api\/growth\/nagato\/app\/index\/gather url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/Pinduoduo.js?v=1.1.1
+^https:\/\/api\.pinduoduo\.com\/api\/alexa\/homepage\/hub(\/refresh)?\? url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/Pinduoduo.js?v=1.1.2
+^https:\/\/api\.pinduoduo\.com\/api\/(aquarius|flow)\/hungary\/(window\/)?global\/ url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/Pinduoduo.js?v=1.1.2
+^https:\/\/api\.pinduoduo\.com\/api\/growth\/nagato\/app\/index\/gather url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/Pinduoduo.js?v=1.1.2
 
 hostname = api.pinduoduo.com
