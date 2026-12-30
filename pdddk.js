@@ -853,6 +853,7 @@ const pddIsRequest = typeof $request !== "undefined" && $request !== null;
 
 if (pddIsRequest) {
     try {
+        console.log('[probe] 拼多多抓参命中 ' + String($request.url||'').split('?')[0]);
         pddCaptureRequest($request);
     } catch (e) {
         pddLog("hook 异常：" + pddError(e));
