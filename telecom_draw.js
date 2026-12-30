@@ -20,7 +20,7 @@
  *   捕获层新增 base64 明文 JSON 请求体解码，抓取真实 sessionKey 与 productNo（v1.8.2）
  *
  * GitHub: https://github.com/TomCatXue/MyCookieCenter
- * 鲸湾补丁 v2.0.1 多账号（换行/&分隔逐号登录，通知分号掩码）；v2.0.0（2026-12-30）：BoxJS 填 dx_account=手机号#服务密码#AndroidID(可选) 自动登录跑全部（青龙 dxlin 登录链移植：0716登录→Ticket→SessionKey/Bearer/sign），含金豆转盘+天天有礼大转盘；未填账号走原抓参
+ * 鲸湾补丁 v2.0.2 登录修复（channel50通道+固定设备ID+安全验证停试+响应原文日志）；v2.0.1 多账号（换行/&分隔逐号登录，通知分号掩码）；v2.0.0（2026-12-30）：BoxJS 填 dx_account=手机号#服务密码#AndroidID(可选) 自动登录跑全部（青龙 dxlin 登录链移植：0716登录→Ticket→SessionKey/Bearer/sign），含金豆转盘+天天有礼大转盘；未填账号走原抓参
  */
 
 // ==================== 环境兼容层 ====================
@@ -5644,7 +5644,7 @@ return {
 })();
 
 
-const SCRIPT_VERSION = 'v2.0.1';
+const SCRIPT_VERSION = 'v2.0.2';
 // ==================== 业务常量与配置 ====================
 const STORAGE_KEYS = {
   SESSION_KEY: 'telecom_draw_session_key',
@@ -5823,7 +5823,7 @@ async function executeAllLotteryTasks(triggerSource = '定时调度') {
     for (const acc of accounts) {
       try {
         const ctx = await dxLoginAll(acc);
-        if (!ctx) { $.notify('中国电信','登录失败','账号 '+maskPhone(acc.phone)+' 服务密码校验未通过或触发安全验证'); continue; }
+        if (!ctx) { $.notify('中国电信','登录失败','账号 '+maskPhone(acc.phone)+' '+(globalThis.__dxLastError||'服务密码校验未通过或触发安全验证')); continue; }
         await executeForAccount(triggerSource, ctx.sessionKey, acc.phone, ctx);
       } catch(e){ $.log('[dx] account error '+errText(e)); $.notify('中国电信','执行异常',maskPhone(acc.phone)+' '+errText(e)); }
       await sleep(1000);
@@ -6518,7 +6518,7 @@ function parseDxAccounts(){
   if (!raw) return [];
   return String(raw).split(/[\n&]+/).map(s=>s.trim()).filter(Boolean).map(line=>{
     const p = line.split('#').map(x=>x.trim());
-    return {phone:p[0]||'', password:p[1]||'', androidId:p[2]||'', sessionKey:p[3]||''};
+    return {phone:(p[0]||'').replace(/\s+/g,''), password:(p[1]||'').replace(/\s+/g,''), androidId:(p[2]||'').replace(/\s+/g,''), sessionKey:(p[3]||'').replace(/\s+/g,'')};
   }).filter(a=>/^1[3-9]\d{9}$/.test(a.phone) && a.password);
 }
 function httpReq(method, url, headers, body){
@@ -6537,30 +6537,60 @@ async function fetchSsoTicket(phone, userId, appToken){
   const xml = '<Request><HeaderInfos><Code>getSingle</Code><Timestamp>'+dxTs()+'</Timestamp><BroadAccount></BroadAccount><BroadToken></BroadToken><ClientType>#9.6.1#channel50#iPhone 14 Pro Max#</ClientType><ShopId>20002</ShopId><Source>110003</Source><SourcePassword>Sid98s</SourcePassword><Token>'+appToken+'</Token><UserLoginName>'+phone+'</UserLoginName></HeaderInfos><Content><Attach>test</Attach><FieldData><TargetId>'+des3EncryptHex(String(userId))+'</TargetId><Url>4a6862274835b451</Url></FieldData></Content></Request>';
   const res = await httpReq('POST','https://appgologin.189.cn:9031/map/clientXML',{'Content-Type':'application/xml'},xml);
   const m = String(res).match(/<Ticket>([^<]+)<\/Ticket>/);
-  if (!m) { $.log('[dx] 换Ticket失败'); return ''; }
+  if (!m) { $.log('[dx] 换Ticket失败 响应原文: '+String(res).slice(0,400)); return ''; }
   try { return des3DecryptHex(m[1].trim()); } catch(e){ $.log('[dx] Ticket解密失败 '+errText(e)); return ''; }
+}
+function dxRawLog(mode, res){
+  try{
+    let txt = typeof res==='string' ? res : JSON.stringify(res);
+    txt = String(txt||'').replace(/"(token|ticket|sessionKey|userId)"\s*:\s*"[^"]*"/g,'"$1":"***"');
+    $.log('[dx] '+mode+' 响应原文: '+txt.slice(0,600));
+  }catch(e){}
+}
+function dxStableAid(phone){
+  const key='dx_device_'+phone;
+  let aid=''; try{ aid=$.read(key)||''; }catch(e){}
+  if(!aid){ aid=rdStr(16); try{ $.write(aid,key); }catch(e){} }
+  return aid;
 }
 async function dxLogin(acc){
   const phone=acc.phone; let pwd=String(acc.password).trim();
   if (pwd.length>6 && /^\d{6}/.test(pwd)) pwd=pwd.slice(0,6);
-  const modes = acc.androidId ? ['0716','0point'] : ['0point','0716'];
+  const stableAid = acc.androidId || dxStableAid(phone);
+  // channel50 为较新客户端通道(Cp0204 ChinaTelecomMonitor)，0716/0point 为青龙 telecom_daily 双通道
+  const modes = acc.androidId ? ['0716','channel50','0point'] : ['channel50','0point','0716'];
   for (const mode of modes) {
-    const curTs=dxTs(); let body;
+    const curTs=dxTs(); let body, ua='Mozilla/5.0 (Linux; U; Android 12; zh-cn) AppleWebKit/533.1 (KHTML, like Gecko) Version/5.0 Mobile Safari/533.1';
     if (mode==='0716') {
-      const aid = acc.androidId || rdStr(16);
+      const aid = stableAid;
       const cipher = CryptoKit.rsaEncrypt(DX_LOGIN_RSA, 'Xiaomi 20 8.0.0.'+aid.slice(0,12)+phone+curTs+pwd+'0$$$0.');
       body={headerInfos:{code:'userLoginNormal',timestamp:curTs,broadAccount:'',broadToken:'',clientType:'#11.0.0#channel8#Xiaomi 20#',shopId:'20002',source:'110003',sourcePassword:'Sid98s',token:'',userLoginName:dxEncode(phone)},content:{attach:'test',fieldData:{loginType:'4',accountType:'',loginAuthCipherAsymmertric:cipher,deviceUid:'',phoneNum:dxEncode(phone),isChinatelecom:'',systemVersion:'8.0.0',androidId:dxEncode(aid),loginAuthCipher:'',authentication:dxEncode(pwd)}}};
+    } else if (mode==='channel50') {
+      ua='P216010901';
+      const uuid16 = CryptoKit.md5('iPhone14Pro_'+phone).toLowerCase().replace(/[^0-9]/g,'').padEnd(16,'0').slice(0,16);
+      const cipher = CryptoKit.rsaEncrypt(DX_LOGIN_RSA, 'iPhone 14 13.2.'+uuid16.slice(0,12)+phone+curTs+pwd+'0$$$0.');
+      body={headerInfos:{code:'userLoginNormal',timestamp:curTs,broadAccount:'',broadToken:'',clientType:'#12.2.0#channel50#iPhone 14 Pro#',shopId:'20002',source:'110003',sourcePassword:'Sid98s',token:'',userLoginName:dxEncode(phone),fixedLineAccount:'',fixedLineToken:'',provinceCode:''},content:{attach:'test',fieldData:{loginType:'4',accountType:'',loginAuthCipherAsymmertric:cipher,deviceUid:acc.androidId?'':uuid16,phoneNum:dxEncode(phone),isChinatelecom:'',systemVersion:'13.2.3',androidId:acc.androidId?dxEncode(acc.androidId):'',loginAuthCipher:'',signSignatureString:'',authentication:dxEncode(pwd)}}};
     } else {
       const h=CryptoKit.md5('iPhone14_'+phone).toLowerCase();
       const uuid=[h.slice(0,8),h.slice(8,12),'4'+h.slice(13,16),h.slice(16,20),h.slice(20,32)];
       const cipher = CryptoKit.rsaEncrypt(DX_LOGIN_RSA, 'iPhone 14 15.4.'+uuid[0]+uuid[1]+phone+curTs+pwd.slice(0,6)+'0$$$0.');
       body={headerInfos:{code:'userLoginNormal',timestamp:curTs,broadAccount:'',broadToken:'',clientType:'#11.3.0#channel35#Xiaomi Redmi K30 Pro#',shopId:'20002',source:'110003',sourcePassword:'Sid98s',token:'',userLoginName:dxEncode(phone)},content:{attach:'test',fieldData:{loginType:'4',accountType:'',loginAuthCipherAsymmertric:cipher,deviceUid:uuid[0]+uuid[1]+uuid[2],phoneNum:dxEncode(phone),isChinatelecom:'0',systemVersion:'12',androidId:'',loginAuthCipher:'',authentication:dxEncode(pwd)}}};
     }
-    const res = await httpReq('POST','https://appgologin.189.cn:9031/login/client/userLoginNormal',{'content-type':'application/json','user-agent':'Mozilla/5.0 (Linux; U; Android 12; zh-cn) AppleWebKit/533.1 (KHTML, like Gecko) Version/5.0 Mobile Safari/533.1'},JSON.stringify(body));
+    if(!body.content.fieldData.loginAuthCipherAsymmertric){ $.log('[dx] '+mode+' RSA加密失败'); continue; }
+    let res;
+    try{
+      res = await httpReq('POST','https://appgologin.189.cn:9031/login/client/userLoginNormal',{'Content-Type':'application/json; charset=UTF-8','Accept':'application/json','User-Agent':ua},JSON.stringify(body));
+    }catch(e){ $.log('[dx] '+mode+' 请求异常: '+errText(e)); continue; }
+    dxRawLog(mode,res);
     const data = res && res.responseData && res.responseData.data;
     const loginData = data && data.loginSuccessResult;
-    if (loginData) { $.log('[dx] 登录成功 '+maskPhone(phone)+' ('+mode+')'); return loginData; }
-    $.log('[dx] '+mode+' 未通过: '+((data&&data.resultMsg)||(res&&res.responseData&&res.responseData.resultDesc)||'服务密码校验未通过'));
+    if (loginData) { $.log('[dx] 登录成功 '+maskPhone(phone)+' ('+mode+')'); globalThis.__dxLastError=''; return loginData; }
+    const msg=(data&&data.resultMsg)||(res&&res.responseData&&res.responseData.resultDesc)||(res&&res.headerInfos&&res.headerInfos.reason)||'服务密码校验未通过';
+    const code=(data&&data.resultCode)||(res&&res.responseData&&res.responseData.resultCode)||'';
+    globalThis.__dxLastError=msg+(code?' (code='+code+')':'');
+    $.log('[dx] '+mode+' 未通过: '+globalThis.__dxLastError);
+    // 密码错/安全验证/锁定类错误换通道重试只会加重风控，立即停
+    if(/密码|安全验证|锁定|频繁|验证码|风险/.test(String(msg))){ $.log('[dx] 命中安全类错误，停止换通道重试（先在电信App手动登录一次解除验证，再核对服务密码）'); break; }
     await sleep(1000);
   }
   return null;
@@ -6571,7 +6601,7 @@ async function dxLoginAll(acc){
   if (!loginData) return null;
   const phone=acc.phone, userId=loginData.userId||'', appToken=loginData.token||'';
   const ticket = await fetchSsoTicket(phone, userId, appToken);
-  if (!ticket) return null;
+  if (!ticket) { globalThis.__dxLastError='登录成功但换Ticket失败，看日志[dx]换Ticket'; return null; }
   const ctx={phone,userId,appToken,ticket,sessionKey:acc.sessionKey||'',bearer:'',sign:''};
   // 先换 SessionKey（翼支付）
   if (!ctx.sessionKey) {
