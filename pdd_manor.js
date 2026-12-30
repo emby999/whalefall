@@ -1,5 +1,6 @@
 /**
- * 拼多多多多果园 (App/微信小程序版) —— Quantumult X 双模式脚本 v1.0.8
+ * 拼多多多多果园 (App/微信小程序版) —— Quantumult X 双模式脚本 v1.0.10
+ * v1.0.10: 水滴瓶探测扩大到整个 window.rawData，字段名单扩充，探针日志打印顶层键/关键词路径/被拒候选
  * v1.0.8: 交叉抓参同时写 Loon 打卡状态键 pdd_loon_state_v1，cron 兜底也读它
  *
  * 用法见同目录 pdd_manor.README.md / pdd_manor.conf
@@ -254,6 +255,7 @@ async function fetchGardenState(state) {
   }
   const rawData = extractRawData(resp.body || '');
   const info = rawData && rawData.globalStore && rawData.globalStore.playerInfo && rawData.globalStore.playerInfo.user_manor_info;
+  if (info && rawData) info.__rawData = rawData;
   return info || null;
 }
 
@@ -386,10 +388,18 @@ async function claim201802Ready(state, summary) {
 // 每次 cron 从 SSR state 深扫水滴瓶字段（金额+可领时间+mission/activity id），
 // 存 prefs；到点后在三餐任务或每小时 bottle 任务里自动领取。
 function bottleNormTime(v) {
-  let n = Number(v || 0);
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  if (n < 1e11) n *= 1000; // 秒 -> 毫秒
+  if (v === null || v === undefined || v === '') return 0;
   const now = Date.now();
+  if (typeof v === 'string' && /[-/:]/.test(v)) {
+    const t = Date.parse(v.replace(/-/g, '/'));
+    if (Number.isFinite(t) && t >= now - 86400000 && t <= now + 3 * 86400000) return t;
+    return 0;
+  }
+  let n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  // 倒计时秒数（小于一天且明显不是 epoch）：换算为可领时刻
+  if (n < 172800) return now + n * 1000;
+  if (n < 1e11) n *= 1000;
   if (n < now - 86400000 || n > now + 3 * 86400000) return 0;
   return n;
 }
@@ -402,42 +412,58 @@ function bottleFmtTime(ts) {
   return (sameDay ? '今日' : isTmr ? '明日' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + hh + ':' + mm;
 }
 function bottleScan(info) {
-  const AMT = ['bottle_amount','tomorrow_amount','free_water_amount','stored_amount','store_amount','can_gain_amount','gain_amount','reward_amount','water_amount','amount','current_amount'];
-  const TIME = ['next_available_time','available_time','can_gain_time','gain_time','draw_time','claim_time','unlock_time','next_gain_time','tomorrow_time'];
-  const cands = [];
-  const stack = [[info, 'info', 0]];
+  const AMT = ['bottle_amount','water_bag_amount','bag_amount','tomorrow_amount','next_day_amount','free_water_amount','stored_amount','store_amount','can_gain_amount','gain_amount','reward_amount','water_amount','amount','current_amount','stored_water','water_bag','bag_water','tomorrow_water','pending_amount','accumulated_amount','total_amount','value'];
+  const TIME = ['next_available_time','available_time','can_gain_time','gain_time','draw_time','claim_time','unlock_time','next_gain_time','tomorrow_time','available_at','claim_at','expire_time','end_time','countdown','remain_time','remaining_time','left_time','wait_time','delay_time'];
+  const root = (info && info.__rawData) || info;
+  try { console.log('[probe] bottle SSR顶层键: ' + Object.keys(root || {}).join(',')); } catch (e) {}
+  const cands = [], rejected = [], kwPaths = [];
+  const stack = [[root, 'rawData', 0]];
   const seen = new Set();
   let nodes = 0;
-  while (stack.length && nodes < 6000) {
+  while (stack.length && nodes < 20000) {
     const [obj, path, depth] = stack.pop();
-    if (!obj || typeof obj !== 'object' || seen.has(obj) || depth > 8) continue;
+    if (!obj || typeof obj !== 'object' || seen.has(obj) || depth > 10) continue;
     seen.add(obj); nodes++;
     const keys = Object.keys(obj);
     const keyStr = (path + ' ' + keys.join(' ')).toLowerCase();
-    let amt = 0;
-    for (const k of AMT) { const v = Number(obj[k]); if (Number.isFinite(v) && v > 0) { amt = v; break; } }
+    const strong = /bottle|water_bag|waterbag|reservoir|tomorrow|next_day|free_water|water_store|stored_water|bag/.test(keyStr);
+    if (strong && kwPaths.length < 20 && depth > 0) {
+      const prim = {};
+      for (const k of keys) { const v = obj[k]; if (v === null || typeof v !== 'object') prim[k] = v; }
+      kwPaths.push(path + ' ' + JSON.stringify(prim).slice(0, 300));
+    }
+    let amt = 0, amtKey = '';
+    for (const k of AMT) { const v = Number(obj[k]); if (Number.isFinite(v) && v > 0) { amt = v; amtKey = k; break; } }
     let claimAt = 0;
     for (const k of TIME) { const v = bottleNormTime(obj[k]); if (v) { claimAt = v; break; } }
     const ready = Number(obj.unified_status) === 300 ||
       (Number(obj.finished_count || 0) > Number(obj.drawed_count || 0) && Number(obj.finished_count || 0) > 0);
     let score = 0;
-    if (/bottle|water_bag|reservoir|tomorrow|next_day|free_water|water_store|stored_water/.test(keyStr)) score += 5;
+    if (strong) score += 5;
     if (/water/.test(keyStr)) score += 1;
     if (claimAt) score += 3;
     if (ready) score += 2;
     const mMission = /mission_list\.(\d+)/.exec(path);
     const mActivity = /activity_vo_map\.(\d+)/.exec(path);
-    if (amt > 0 && (claimAt || ready) && score >= 4 && path !== 'info') {
-      cands.push({ amount: amt, claimAt, ready, score, path,
-        missionType: mMission ? Number(mMission[1]) : 0,
-        activityId: mActivity ? Number(mActivity[1]) : 0 });
+    if (amt > 0 && path !== 'rawData') {
+      if ((claimAt || ready || strong) && score >= 4) {
+        cands.push({ amount: amt, claimAt, ready, score, path, amtKey,
+          missionType: mMission ? Number(mMission[1]) : 0,
+          activityId: mActivity ? Number(mActivity[1]) : 0 });
+      } else if (strong || score >= 3) {
+        rejected.push(path + ' amt=' + amt + '(' + amtKey + ') score=' + score + ' claimAt=' + claimAt + ' ready=' + ready);
+      }
     }
     for (const k of keys) {
+      if (k === '__rawData') continue;
       const v = obj[k];
       if (v && typeof v === 'object') stack.push([v, path + '.' + k, depth + 1]);
     }
   }
+  for (const l of kwPaths) console.log('[probe] bottle 关键词路径: ' + l);
+  for (const l of rejected.slice(0, 10)) console.log('[probe] bottle 被拒候选: ' + l);
   cands.sort((a, b) => b.score - a.score || b.amount - a.amount);
+  console.log('[probe] bottle 扫描节点=' + nodes + ' 候选=' + cands.length + (cands[0] ? ' 最优=' + JSON.stringify(cands[0]) : ''));
   return cands[0] || null;
 }
 async function bottleProbeAndClaim(info, state, lines) {
