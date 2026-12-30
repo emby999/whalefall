@@ -8,7 +8,7 @@
  *   2) cron 定时任务：拉取果园页面 SSR 状态(tubetoken/水滴/作物) -> 三餐领水(37265) -> 气泡领水(200263)
  *                     -> 每日打卡(36069)/免费化肥(37210)/免费水滴(36155)/储水罐(201763)/达标任务
  *                     -> 闯关领水(201802 浇水前后双检) -> 真人节奏浇水 -> 好友偷水(最多2位)
- *                     -> 遇到 10018 风控：浇水优先照常（降速），偷水/批量任务跳过
+ *                     -> 遇到 10018 风控：浇水/偷水/任务/领水照常继续（降速+重试一次）
  *
  * 定时执行无静默跳过门禁：每次定时触发或手动运行都会完整执行、打印 [pdd_manor] 日志并发送 $notify 通知。
  */
@@ -87,7 +87,9 @@ function secondsSinceMidnight() {
 
 const sleep = ms => new Promise(res => setTimeout(res, ms));
 
+let RISK_SLOW = false;
 async function humanDelay(minMs, maxMs) {
+  if (RISK_SLOW) { minMs = Math.max(minMs, 4000); maxMs = Math.max(maxMs, 7000); }
   const scale = Number(CONF.delayScale);
   if (!Number.isFinite(scale) || scale <= 0) return;
   const span = Math.max(0, maxMs - minMs);
@@ -105,6 +107,7 @@ function isRiskError(res) {
 function checkRisk(res, state) {
   if (isRiskError(res)) {
     state.riskTripped = true;
+    RISK_SLOW = true;
     return true;
   }
   return false;
@@ -239,7 +242,7 @@ async function fetchGardenState(state) {
   return info || null;
 }
 
-async function manorPost(path, payload, state) {
+async function manorPostOnce(path, payload, state) {
   const bodyObj = Object.assign({ fun_pl: 10 }, payload || {});
   if (state.tubetoken) bodyObj.tubetoken = state.tubetoken;
 
@@ -290,11 +293,26 @@ async function manorPost(path, payload, state) {
   return data;
 }
 
+// 10018/网络失败重试一次（间隔拉长），不跳过后续偷水/任务/领水
+async function manorPost(path, payload, state) {
+  try {
+    const res = await manorPostOnce(path, payload, state);
+    if (isRiskError(res)) {
+      checkRisk(res, state);
+      await humanDelay(5000, 8000);
+      return await manorPostOnce(path, payload, state);
+    }
+    return res;
+  } catch (e) {
+    await humanDelay(4000, 7000);
+    return await manorPostOnce(path, payload, state);
+  }
+}
+
 async function claim201802Ready(state, summary) {
-  if (state.riskTripped || !state.act201802) return;
+  if (!state.act201802) return;
   const subTasks = Array.isArray(state.act201802.sub_task_list) ? state.act201802.sub_task_list : [];
   for (const t of subTasks) {
-    if (state.riskTripped) break;
     if (!t || Number(t.status) !== 2) continue;
     await humanDelay(2000, 3500);
     const res = await manorPost('/manor/common/water/gain', {
@@ -310,11 +328,11 @@ async function claim201802Ready(state, summary) {
       summary.water += gained;
     } else if (checkRisk(res, state)) {
       summary.err = String(res.error_msg || res.error_code);
-      break;
+      continue;
     }
   }
   const finalVo = state.act201802 && state.act201802.final_reward;
-  if (!state.riskTripped && finalVo && Number(finalVo.status) === 2) {
+  if (finalVo && Number(finalVo.status) === 2) {
     await humanDelay(2000, 3500);
     const fRes = await manorPost('/manor/common/water/gain', {
       fun_id: 'wechat_app_home',
@@ -464,7 +482,7 @@ async function runManorFlows(state, lines) {
     }
 
     const act200263 = info.activity_vo_map && info.activity_vo_map['200263'];
-    if (!state.riskTripped && act200263 && Number(act200263.status) === 1) {
+    if (act200263 && Number(act200263.status) === 1) {
       try {
         const gainRes = await manorPost('/manor/common/water/gain', {
           fun_id: 'wechat_app_home',
@@ -495,7 +513,6 @@ async function runManorFlows(state, lines) {
 
     const m36069 = ssrMissions['36069'];
     if (
-      !state.riskTripped &&
       m36069 &&
       Number(m36069.finished_count || 0) < Number(m36069.max_count || 1) &&
       Number(m36069.unified_status) === 200
@@ -506,7 +523,7 @@ async function runManorFlows(state, lines) {
           if (validWater(res36069.water_amount)) state.waterAmount = Number(res36069.water_amount);
           dailyParts.push('打卡成功');
         } else if (checkRisk(res36069, state)) {
-          dailyParts.push('打卡风控暂停');
+          dailyParts.push('打卡风控重试后仍受限');
         }
       } catch (e) {
         dailyParts.push('打卡异常');
@@ -516,7 +533,6 @@ async function runManorFlows(state, lines) {
 
     const m37210 = ssrMissions['37210'];
     if (
-      !state.riskTripped &&
       m37210 &&
       Number(m37210.finished_count || 0) < Number(m37210.max_count || 3) &&
       Number(m37210.unified_status) === 200 &&
@@ -534,7 +550,7 @@ async function runManorFlows(state, lines) {
           const fertAmt = res37210.reward_list.reduce((acc, r) => acc + Number(r.reward_amount || 0), 0);
           dailyParts.push('免费化肥 +' + fertAmt);
         } else if (checkRisk(res37210, state)) {
-          dailyParts.push('化肥风控暂停');
+          dailyParts.push('化肥风控重试后仍受限');
         }
       } catch (e) {
         dailyParts.push('化肥异常');
@@ -544,7 +560,6 @@ async function runManorFlows(state, lines) {
 
     const m36155 = ssrMissions['36155'];
     if (
-      !state.riskTripped &&
       m36155 &&
       Number(m36155.finished_count || 0) < Number(m36155.max_count || 3) &&
       Number(m36155.unified_status) === 200 &&
@@ -559,7 +574,7 @@ async function runManorFlows(state, lines) {
           extra_info_map: {},
         }, state);
         if (checkRisk(res36155, state)) {
-          dailyParts.push('领水滴风控暂停');
+          dailyParts.push('领水滴风控重试后仍受限');
         } else if (Array.isArray(res36155.reward_list) && res36155.reward_list.length > 0) {
           if (validWater(res36155.water_amount)) state.waterAmount = Number(res36155.water_amount);
           const freeWater = res36155.reward_list.reduce((acc, r) => acc + Number(r.reward_amount || 0), 0);
@@ -571,7 +586,7 @@ async function runManorFlows(state, lines) {
       await humanDelay(2000, 3500);
     }
 
-    if (!state.riskTripped) {
+    {
       try {
         const mRes = await manorPost('/manor/mission/list', {
           mission_types: [],
@@ -581,8 +596,9 @@ async function runManorFlows(state, lines) {
           lower_end_device: false,
         }, state);
         if (checkRisk(mRes, state)) {
-          dailyParts.push('任务查询风控暂停');
-        } else {
+          dailyParts.push('任务查询风控重试后仍受限，用初始任务列表继续领');
+        }
+        {
           // 储水罐 201763 任务（走 /manor/water/gain）
           const m201763 = (mRes.activity_vo_map && mRes.activity_vo_map['201763'] && mRes.activity_vo_map['201763'].mission_list) ||
             (info.activity_vo_map && info.activity_vo_map['201763'] && info.activity_vo_map['201763'].mission_list) ||
@@ -590,7 +606,6 @@ async function runManorFlows(state, lines) {
           let tankCnt = 0;
           let tankWater = 0;
           for (const mk of Object.keys(m201763)) {
-            if (state.riskTripped) break;
             const mv = m201763[mk];
             const mType = Number(mk);
             if (!mv || !Number.isFinite(mType)) continue;
@@ -602,8 +617,8 @@ async function runManorFlows(state, lines) {
               mission_type: mType,
             }, state);
             if (checkRisk(g201763, state)) {
-              dailyParts.push('储水罐风控暂停');
-              break;
+              dailyParts.push('储水罐风控重试后仍受限');
+              continue;
             }
             if (Array.isArray(g201763.reward_list) && g201763.reward_list.length > 0) {
               tankCnt++;
@@ -622,11 +637,12 @@ async function runManorFlows(state, lines) {
             for (const mk of Object.keys(map)) {
               const mv = map[mk];
               if (mv && Number(mv.finished_count || 0) > Number(mv.drawed_count || 0)) {
-                candidates.push(Number(mk));
+                if (!candidates.includes(Number(mk))) candidates.push(Number(mk));
               }
             }
           };
           collectFrom(mRes.mission_list);
+          collectFrom(info.mission_list);
           if (mRes.activity_vo_map && typeof mRes.activity_vo_map === 'object') {
             for (const ak of Object.keys(mRes.activity_vo_map)) {
               if (ak === '201763' || ak === '201802') continue;
@@ -638,7 +654,6 @@ async function runManorFlows(state, lines) {
           let claimedCnt = 0;
           let claimedWater = 0;
           for (const mType of candidates) {
-            if (state.riskTripped) break;
             if (!Number.isFinite(mType)) continue;
             await humanDelay(2000, 3500);
             const cRes = await manorPost('/manor/mission/complete', {
@@ -647,8 +662,8 @@ async function runManorFlows(state, lines) {
               store_to_water_bag: false,
             }, state);
             if (checkRisk(cRes, state)) {
-              dailyParts.push('达标任务风控暂停');
-              break;
+              dailyParts.push('达标任务风控重试后仍受限');
+              continue;
             }
             if (cRes.result) {
               claimedCnt++;
@@ -668,20 +683,18 @@ async function runManorFlows(state, lines) {
     lines.push('🎁 每日任务: ' + (dailyParts.length ? dailyParts.join(' / ') : '暂无可领'));
 
     // 4) 闯关领水 (201802) - 浇水前先领已达标项
-    if (!state.riskTripped) {
-      await claim201802Ready(state, c201802Summary);
-    }
+    await claim201802Ready(state, c201802Summary);
   }
 
-  // 5) 任务领到的水再浇一轮（10018 后也浇，降速；偷水/浏览等敏感操作仍跳过）
+  // 5) 任务领到的水再浇一轮（10018 后也浇，降速）
   await doWatering(state, lines, { waterTimes, perCost, minWater, quiet: true });
   if (state.product) product = state.product;
-  if (claimMissions && !state.riskTripped) {
+  if (claimMissions) {
     await claim201802Ready(state, c201802Summary);
   }
 
   // 6) 201802 可选浏览任务（单轮最多 1 项且受时间预算约束）
-  if (claimMissions && doBrowse && !state.riskTripped && state.act201802) {
+  if (claimMissions && doBrowse && state.act201802) {
     const subTasks = Array.isArray(state.act201802.sub_task_list) ? state.act201802.sub_task_list : [];
     const browseTask = subTasks.find(
       t => t && Number(t.gain_type) === 3 && Number(t.status) === 1 && Number(t.target_scan_second || 0) > 0 && Number(t.target_scan_second) <= 30
@@ -733,8 +746,8 @@ async function runManorFlows(state, lines) {
     }
   }
 
-  // 7) 好友偷水（低频最多 2 位，遇风控立即停止）
-  if (stealWater && !state.riskTripped) {
+  // 7) 好友偷水（低频最多 2 位，10018 后降速重试继续）
+  if (stealWater) {
     await humanDelay(2000, 3500);
     try {
       const fRes = await manorPost('/manor-query/friend/list/page', { page_num: 1 }, state);
@@ -756,7 +769,7 @@ async function runManorFlows(state, lines) {
           }, state);
           if (sRes.error_code || sRes.error_msg) {
             if (checkRisk(sRes, state)) stealRiskMsg = String(sRes.error_msg || sRes.error_code);
-            break;
+            continue;
           }
           const gain = Number(sRes.steal_amount || sRes.real_steal_friend_water || 0);
           if (gain > 0) {
@@ -769,7 +782,7 @@ async function runManorFlows(state, lines) {
         if (stolenCnt > 0) {
           lines.push('🌊 好友偷水: ' + stolenCnt + ' 位 (+' + stolenTotal + 'g)');
         } else if (stealRiskMsg) {
-          lines.push('⚠️ 好友偷水: 风控暂停 (' + stealRiskMsg + ')');
+          lines.push('⚠️ 好友偷水: 风控重试后仍受限 (' + stealRiskMsg + ')');
         } else {
           lines.push('🌊 好友偷水: 暂无可偷好友');
         }
@@ -781,7 +794,7 @@ async function runManorFlows(state, lines) {
 
   // 8) 风控保护提示与当前进度汇总
   if (state.riskTripped) {
-    lines.push('🛡️ 风控: 触发临时风控(10018)，浇水已优先完成，偷水/批量任务本轮跳过');
+    lines.push('🛡️ 风控: 触发临时风控(10018)，已降速重试，偷水/任务/领水照常继续');
   }
   const cookieKeyCount = Object.keys(parseCookieStr(state.cookie)).length;
   if ((state.riskTripped || lines.some(l => l.includes('用户状态异常'))) && (cookieKeyCount < 3 || !state.antiToken)) {
