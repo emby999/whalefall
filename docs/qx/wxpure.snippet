@@ -1,5 +1,7 @@
-
-//          2025/9/29
+#!name = 微信小程序合集净化
+#!desc = 小桔充电、云快充、同程旅行、美团小程序等页面净化。脚本来自 ZenmoFeiShi/Qx，鲸落整理收录。
+#!author = TG@ZenMoFiShi
+#!update = 2026-12-30
 //小桔充电
 ^https:\/\/energy\.xiaojukeji\.com\/mission\/api\/page\/activityInfo url reject-dict
 ^https:\/\/energy\.xiaojukeji\.com\/mission\/api\/page\/getPageDetail url reject-dict
@@ -11,7 +13,6 @@
 ^https:\/\/gw3\.ykccn\.com\/api\/omp\/mt\/charge\/activity\/package\/newest url reject-dict
  //同程旅行
 ^https:\/\/wx\.17u\.cn\/wxorderextend\/banner\/get url reject-dict
-^https:\/\/wx\.17u\.cn\/wxorderextend\/banner\/get url reject-dict
 ^https:\/\/wx\.17u\.cn\/xcxhomeapi\/aggregator\/index url reject-dict
 ^https:\/\/wx\.17u\.cn\/mytourapi\/mytrip\/blankflight url reject-dict
 ^https:\/\/wx\.17u\.cn\/membermessageuserapi\/message\/list url reject-dict
@@ -21,7 +22,6 @@
 ^https:\/\/wx\.17u\.cn\/mytourapi\/blankpage\/recommendList url reject-dict
 ^https:\/\/wx\.17u\.cn\/homemarketapi\/aggregator\/index url reject-dict
 ^https:\/\/wx\.17u\.cn\/wxocbdapi\/adService\/getAd url reject-dict
-^https:\/\/wx\.17u\.cn\/homemarketapi\/aggregator\/index url reject-dict
 ^https:\/\/wx\.17u\.cn\/xcxhomeapi\/home\/converge url reject-dict
 ^https:\/\/wx\.17u\.cn\/platformpubapi\/customer\/lead\/getInfo url reject-dict
 ^https:\/\/wx\.17u\.cn\/mytourapi\/mytrip\/toptips url reject-dict
@@ -32,14 +32,14 @@
 //美团
 ^https:\/\/mapi\.dianping\.com\/baymax\/adrec\/getrecads url reject-dict
 ^https:\/\/mapi\.dianping\.com\/baymax\/getSlotAds url reject-dict
-^https:\/\/web\.meituan\.com\/api\/miniprogram\/tabbar\/all\/query url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/MeiTuanNoAd.js
-^https:\/\/web\.meituan\.com\/api\/miniprogram\/index\/aggregate url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/MeiTuanNoAd.js
+^https:\/\/web\.meituan\.com\/api\/miniprogram\/tabbar\/all\/query url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/MeiTuanNoAd.js?v=1.0.1
+^https:\/\/web\.meituan\.com\/api\/miniprogram\/index\/aggregate url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/MeiTuanNoAd.js?v=1.0.1
 ^https:\/\/web\.meituan\.com\/api\/miniprogram\/my\/novelZone url reject-dict
 ^https:\/\/web\.meituan\.com\/api\/miniprogram\/my\/resources url reject-dict
 ^https:\/\/npay\.meituan\.com\/conch\/flow\/mypage-wallet-info url reject-dict
 ^https:\/\/web\.meituan\.com\/newUser\/returnMoney\/popWindow url reject-dict
 
 
-hostname= energy.xiaojukeji.com,gw3.ykccn.com,wx.17u.cn,web.meituan.com,npay.meituan.com,mapi.dianping.com,a1d5b283e-wx621112590b635086.sh.wxgateway.com,apimobile.meituan.com
+hostname= energy.xiaojukeji.com,gw3.ykccn.com,wx.17u.cn,web.meituan.com,npay.meituan.com,mapi.dianping.com,a1d5b283e-wx621112590b635086.sh.wxgateway.com
 
 # 鲸落整理收录，脚本来自 ZenmoFeiShi/Qx
