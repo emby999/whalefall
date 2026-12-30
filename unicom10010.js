@@ -1,6 +1,6 @@
 /**
  * 中国联通(10010) 每日签到 + 月签礼 + 签到任务 + 通通乡村 —— Quantumult X 双模式脚本
- * 版本: v1.0.1（鲸湾审计修复 2026-12-30：异常对象展开打印，避免 [object Object]）
+ * 版本: v1.0.2（2026-12-30：请求超时+总时限+任务上限，防 QX 挂死断开）
  *
  * 用法见同目录 unicom10010.README.md / unicom10010.conf
  *
@@ -25,7 +25,7 @@ const CONF = {
   doTtVillage: true,  // 通通乡村活动 (BoxJS 键 unicom10010_do_ttvillage)
   ttCharge: true,     // 通通乡村自动充能/收获 (BoxJS 键 unicom10010_tt_charge)
   ttChannel: '225',
-  maxChargePerRun: 12,
+  maxChargePerRun: 6,
   delayScale: 1,      // 账号间停顿缩放系数 (测试时设为 0)
 };
 
@@ -77,6 +77,8 @@ function sameDayMs(tsA, tsB) {
 }
 
 const sleep = ms => new Promise(res => setTimeout(res, ms));
+let __done=false; function doneOnce(v){ if(__done) return; __done=true; try{$done(v);}catch(e){} }
+const DEADLINE=Date.now()+100000; function timeLeft(){return DEADLINE-Date.now();}
 
 async function humanDelay(minMs, maxMs) {
   const scale = Number(CONF.delayScale);
@@ -351,9 +353,11 @@ function upsertAccount(patch) {
 
 // ========================= HTTP 请求封装 =========================
 function httpFetch(opts) {
-  return new Promise((resolve, reject) => {
-    $task.fetch(opts).then(resolve, reject);
-  });
+  const ms=Math.max(3000,Math.min(12000,timeLeft()-1000));
+  return Promise.race([
+    $task.fetch(opts),
+    sleep(ms).then(()=>{throw new Error('请求超时 '+ms+'ms: '+String(opts.url||'').slice(0,80));})
+  ]);
 }
 
 async function httpJson(opts) {
@@ -511,7 +515,7 @@ async function monthSignFlow(cookie, lines) {
   if (!res || res.code !== '0000') return;
   const list = (res.data && res.data.taskList) || [];
   const claimed = [];
-  for (const item of list) {
+  for (const item of list.slice(0,10)) {
     if (String(item.taskStatus) === '1' && item.taskId && item.id) {
       const rUrl =
         'https://activity.10010.com/sixPalaceGridTurntableLottery/task/getTaskReward' +
@@ -549,7 +553,7 @@ async function dailyTasksFlow(cookie, lines) {
     } catch (e) {}
   }
 
-  const tasks = Object.values(taskMap);
+  const tasks = Object.values(taskMap).slice(0,20);
   if (!tasks.length) return;
 
   const rewards = [];
@@ -722,13 +726,13 @@ async function ttVillageLogin(unicomCookie) {
 }
 
 async function ttRunTasks(ttPost) {
-  let claimed = 0;
+  let claimed = 0; let __n=0;
   let energyGain = 0;
   const res = await ttPost('/client/v1/task/list');
   if (res.code !== 0 || !Array.isArray(res.data)) return { claimed, energyGain };
 
   for (const grp of res.data) {
-    for (const t of grp.taskList || []) {
+    for (const t of grp.taskList || []) { if(++__n>20||timeLeft()<15000) break;
       if (t.taskStatus === 'UNDO' && t.taskType === 'GAME' && t.jumpUrl) {
         await ttPost('/client/v1/task/do', { taskId: t.taskCode });
         const fin = await ttPost('/client/v1/task/finish', { taskId: t.taskCode });
@@ -877,7 +881,7 @@ function hookMain() {
           $notify('中国联通凭证', sub, '账号: ' + res.account.name + ' (支持定时刷新 Cookie)');
         }
       }
-      $done({});
+      doneOnce({});
       return;
     }
 
@@ -905,7 +909,7 @@ function hookMain() {
   } catch (e) {
     console.log('[unicom10010] hook err: ' + errStr(e));
   }
-  $done({});
+  doneOnce({});
 }
 
 // ========================= 定时任务模式 =========================
@@ -916,7 +920,7 @@ async function cronMain() {
     const msg = '未捕获到 Cookie，请开启圈X重写后打开一次中国联通 App 首页或签到页';
     console.log('[unicom10010] ' + msg);
     if (typeof $notify === 'function') $notify('中国联通 任务', todayStr(), '❌ ' + msg);
-    $done();
+    doneOnce();
     return;
   }
 
@@ -956,9 +960,10 @@ async function cronMain() {
     }
 
     if (signinOk) {
-      try { await monthSignFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 月签礼异常: ' + errStr(e)); }
-      try { await dailyTasksFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 每日任务异常: ' + errStr(e)); }
-      try { await ttVillageFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 通通乡村异常: ' + errStr(e)); }
+      console.log('[unicom10010] signin done, left='+timeLeft());
+      try { if(timeLeft()>20000) await monthSignFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 月签礼异常: ' + errStr(e)); }
+      try { if(timeLeft()>20000) await dailyTasksFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 每日任务异常: ' + errStr(e)); }
+      try { if(timeLeft()>25000) await ttVillageFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 通通乡村异常: ' + errStr(e)); }
     }
 
     blocks.push(acctLines.join('\n——\n'));
@@ -972,19 +977,20 @@ async function cronMain() {
     const title = '中国联通 任务' + (accounts.length > 1 ? ' (' + accounts.length + '账号)' : '');
     $notify(title, todayStr(), summary);
   }
-  $done();
+  doneOnce();
 }
 
 // ========================= 入口 =========================
 if ((typeof $request !== 'undefined' && $request) || (typeof $response !== 'undefined' && $response)) {
   hookMain();
 } else if (typeof $prefs !== 'undefined' && typeof $task !== 'undefined') {
+  setTimeout(()=>{console.log('[unicom10010] watchdog timeout, done');doneOnce();},105000);
   cronMain().catch(e => {
     console.log('[unicom10010] fatal: ' + (e && e.stack ? e.stack : errStr(e)));
     if (typeof $notify === 'function') {
       $notify('中国联通 任务', '执行异常', errStr(e));
     }
-    $done();
+    doneOnce();
   });
 }
 
