@@ -1,10 +1,10 @@
 /**
- * 拼多多多多果园 (微信小程序版) —— Quantumult X 双模式脚本
+ * 拼多多多多果园 (App/微信小程序版) —— Quantumult X 双模式脚本
  *
  * 用法见同目录 pdd_manor.README.md / pdd_manor.conf
  *
  * 双模式（自动识别，无需手动切换）：
- *   1) rewrite 钩子：打开微信小程序「拼多多 → 多多果园」时自动捕获 Cookie（含 PDDAccessToken）、anti-token、UA
+ *   1) rewrite 钩子：打开拼多多 App 或微信小程序「多多果园」时自动捕获 Cookie（含 PDDAccessToken）、anti-token、UA
  *   2) cron 定时任务：拉取果园页面 SSR 状态(tubetoken/水滴/作物) -> 三餐领水(37265) -> 气泡领水(200263)
  *                     -> 每日打卡(36069)/免费化肥(37210)/免费水滴(36155)/储水罐(201763)/达标任务
  *                     -> 闯关领水(201802 浇水前后双检) -> 真人节奏浇水 -> 好友偷水(最多2位)
@@ -775,7 +775,7 @@ async function runManorFlows(state, lines) {
     lines.push(
       '💡 提示: 当前仅保存了部分凭证(Cookie ' + cookieKeyCount + ' 项' +
       (state.antiToken ? '' : '，缺 anti-token') +
-      ')，请在微信小程序重新打开多多果园并点一次浇水，捕获完整 Cookie 与风控头后重试'
+      ')，请在拼多多 App 重新打开多多果园并点一次浇水，捕获完整 Cookie 与风控头后重试'
     );
   }
   let lvInfo = '';
@@ -841,10 +841,25 @@ function hookMain() {
       console.log('[pdd_manor] hook: cookieKeys=' + mergedKeyCount + ', hasAntiToken=' + Boolean(capturedAnti || prevAnti));
     }
 
-    if ((newToken || upgradedToFullCookie || newlyCapturedAnti) && typeof $notify === 'function') {
+    const lastNotifyAt = Number(pget('pdd_manor_notify_at') || 0);
+    if ((newToken || upgradedToFullCookie || newlyCapturedAnti || ((updated || capturedAnti) && Date.now() - lastNotifyAt > 600000)) && typeof $notify === 'function') {
       if (newToken) console.log('[pdd_manor] hook: captured new PDDAccessToken');
+      pset('pdd_manor_notify_at', String(Date.now()));
       $notify('拼多多果园凭证', '已更新凭证', 'Cookie (' + mergedKeyCount + ' 项) 与风控参数已保存');
     }
+    // QX 同类型重写只跑第一条：果园与打卡规则重叠，本脚本先跑时顺手写打卡凭证，避免打卡抓不到
+    try {
+      if (tokenVal || capturedAnti) {
+        const dk = JSON.parse(pget('pdd_qx_state_v1') || '{}') || {};
+        let dkDirty = false;
+        if (tokenVal && dk.token !== tokenVal) { dk.token = tokenVal; dk.cookies = dk.cookies || {}; dk.cookies.PDDAccessToken = tokenVal; dkDirty = true; }
+        const uidM = /[?&]pdduid=(\d+)/.exec(url);
+        const uidV = (uidM && uidM[1] !== '0' ? uidM[1] : '') || extractCookieVal(merged, 'pdd_user_id');
+        if (uidV && dk.uid !== uidV) { dk.uid = uidV; dkDirty = true; }
+        if (capturedAnti && dk.antiToken !== anti) { dk.antiToken = anti; dkDirty = true; }
+        if (dkDirty) { dk.updatedAt = Date.now(); pset('pdd_qx_state_v1', JSON.stringify(dk)); }
+      }
+    } catch (e) {}
 
     if (tokenVal) {
       pset(K.legacyToken, tokenVal);
@@ -868,7 +883,7 @@ async function cronMain() {
     }
   }
   if (!cookie) {
-    const msg = '未捕获到 Cookie，请开启圈X重写后在微信小程序打开一次拼多多「多多果园」';
+    const msg = '未捕获到 Cookie，请开启重写后在拼多多 App 打开一次「多多果园」';
     console.log('[pdd_manor] ' + msg);
     if (typeof $notify === 'function') $notify('拼多多多多果园', todayStr(), '❌ ' + msg);
     $done();
