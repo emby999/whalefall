@@ -1,9 +1,0 @@
-# 电信签到（抓包模式：进会员页/金豆页/转盘页抓参，每天09:00自动运行）
-^https?:\/\/(cdn\.bestpay\.cn\/marketing\/telecom\.member\.config\.json|mapi-h5\.bestpay\.com\.cn\/gapi\/handyservice\/miniprogram\/checkParam|spanner\.bestpay\.com\.cn:10081|(waphub|wappark)\.189\.cn\/(jt-sign|gateway|JinDouMall)|wx\.sx\.189\.cn\/sx_ai_benefit\/h5\/HD) url script-request-body https://raw.githubusercontent.com/emby999/whalefall/main/telecom_cookie.js?v=3.3.0
-^https?:\/\/(waphub|wappark)\.189\.cn\/(jt-sign|gateway)\/ url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/telecom_cookie.js?v=3.3.0
-^https?:\/\/wapact\.189\.cn(?::9001)?\/gateway\/ url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/telecom_cookie.js?v=3.3.0
-^https?:\/\/wapact\.189\.cn(?::9001)?\/yzf1\/welfare\/ url script-request-body https://raw.githubusercontent.com/emby999/whalefall/main/telecom_cookie.js?v=3.3.0
-^https?:\/\/wapact\.189\.cn(?::9001)?\/(unified\/user\/login|yzf1\/dispatch\/login) url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/telecom_cookie.js?v=3.3.0
-^https?:\/\/[a-z0-9.-]+\.189\.cn\/ url script-request-body https://raw.githubusercontent.com/emby999/whalefall/main/telecom_cookie.js?v=3.3.0
-^https?:\/\/[a-z0-9.-]+\.189\.cn\/ url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/telecom_cookie.js?v=3.3.0
-hostname = *.189.cn, waphub.189.cn, wappark.189.cn, mapi-h5.bestpay.com.cn, cdn.bestpay.cn, spanner.bestpay.com.cn, wx.sx.189.cn, wapact.189.cn
