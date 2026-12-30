@@ -9,11 +9,11 @@
  * 纯捕获与就地同步层，严格去重与防抖，同凭据静默跳过，凭据发生变化时立即通知。
  *
  * @Author: TomCatXue
- * @Version: 3.1.0 (电信全系聚合纯抓取版，含转盘 Bearer/天天有礼会话)
+ * @Version: 3.2.0 (电信全系聚合纯抓取版，含转盘 Bearer/天天有礼会话)
  * @Date: 2026-10-21
  */
 
-const SCRIPT_VERSION = "2026-12-30.r2";
+const SCRIPT_VERSION = "v3.2.0";
 const $ = new Env("中国电信 · 凭据捕获");
 const NOTIFY_GAP_MS = 10 * 1000;
 
@@ -72,12 +72,21 @@ const STORAGE_KEYS = {
     const finish = () => {
         if (finished) return;
         finished = true;
+        try {
+            const mc = v => { v = String(v || ""); return v ? ("有 len=" + v.length + " " + v.slice(0, 4) + "***") : "无"; };
+            let w = null, r = {};
+            try { w = JSON.parse($.getdata(STORAGE_KEYS.WELFARE_AUTH) || "null"); } catch (e) {}
+            try { r = JSON.parse($.getdata(STORAGE_KEYS.RIGHTS_AUTH) || "{}"); } catch (e) {}
+            const ph = String($.getdata(STORAGE_KEYS.PRODUCT_NO) || "");
+            $.log("[probe] 已存凭据 sessionKey=" + mc($.getdata(STORAGE_KEYS.SESSION_KEY)) + " 手机号=" + (ph ? ph.replace(/(\d{3})\d{4}(\d{4})/, "$1****$2") : "无") + " sign=" + mc(r.sign) + " bearer=" + mc($.getdata(STORAGE_KEYS.BEARER)) + " 天天有礼sessionKey=" + mc(w && w.sessionKey));
+        } catch (e) {}
         $.done();
     };
 
     const isReq = typeof $request !== "undefined";
     const isResp = typeof $response !== "undefined";
     const url = isReq ? ($request.url || "") : ($response.url || "");
+    $.log("[probe] 抓参命中 " + (isResp ? "response " : "request ") + url.split("?")[0]);
     const headers = isReq ? ($request.headers || {}) : ($response.headers || {});
     let body = "";
     if (isResp && $response.body) {
