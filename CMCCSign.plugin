@@ -22,17 +22,17 @@ arg13 = switch,true,tag=天天大转盘
 arg14 = input,"10 8 * * *",tag=天天大转盘定时
 
 [Script]
-http-request ^https:\/\/wx\.10086\.cn\/qwhdhub\/api\/mark\/ script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.10, requires-body=false, timeout=30, tag=中国移动抓参-签到活动, enable={arg2}
-http-response ^https:\/\/wx\.10086\.cn\/qwhdhub\/qwhdmark\/ script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.10, requires-body=true, timeout=30, tag=中国移动抓参-签到页, enable={arg2}
-http-request ^https:\/\/wx\.10086\.cn\/qwhdsso\/appTokenLogin script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.10, requires-body=true, timeout=30, tag=中国移动抓参-登录, enable={arg2}
-http-response ^https:\/\/wx\.10086\.cn\/qwhdsso\/appTokenLogin script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.10, requires-body=true, timeout=30, tag=中国移动抓参-登录响应, enable={arg2}
-http-request ^https:\/\/client\.app\.coc\.10086\.cn\/biz-orange\/LN\/.+autoLogin script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.10, requires-body=true, timeout=30, tag=中国移动抓参-自动登录, enable={arg2}
-http-response ^https:\/\/client\.app\.coc\.10086\.cn\/biz-orange\/LN\/.+autoLogin script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.10, requires-body=true, timeout=30, tag=中国移动抓参-自动登录响应, enable={arg2}
+http-request ^https:\/\/wx\.10086\.cn\/qwhdhub\/api\/mark\/ script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.11, requires-body=false, timeout=30, tag=中国移动抓参-签到活动, enable={arg2}
+http-response ^https:\/\/wx\.10086\.cn\/qwhdhub\/qwhdmark\/ script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.11, requires-body=true, timeout=30, tag=中国移动抓参-签到页, enable={arg2}
+http-request ^https:\/\/wx\.10086\.cn\/qwhdsso\/appTokenLogin script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.11, requires-body=true, timeout=30, tag=中国移动抓参-登录, enable={arg2}
+http-response ^https:\/\/wx\.10086\.cn\/qwhdsso\/appTokenLogin script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.11, requires-body=true, timeout=30, tag=中国移动抓参-登录响应, enable={arg2}
+http-request ^https:\/\/client\.app\.coc\.10086\.cn\/biz-orange\/LN\/.+autoLogin script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.11, requires-body=true, timeout=30, tag=中国移动抓参-自动登录, enable={arg2}
+http-response ^https:\/\/client\.app\.coc\.10086\.cn\/biz-orange\/LN\/.+autoLogin script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.11, requires-body=true, timeout=30, tag=中国移动抓参-自动登录响应, enable={arg2}
 
-cron {arg3} script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.10, timeout=1800, tag=中国移动签到, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},"sign"], enable={arg1}
-cron {arg10} script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.10, timeout=1800, tag=中国移动周六抽奖, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},"draw"], enable={arg1}
-cron {arg11} script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.10, timeout=1800, tag=中国移动周日抽奖, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},"draw"], enable={arg1}
-cron {arg12} script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.10, timeout=1800, tag=中国移动周三抢券, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},"wedgrab"], enable={arg1}
+cron {arg3} script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.11, timeout=1800, tag=中国移动签到, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},"sign"], enable={arg1}
+cron {arg10} script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.11, timeout=1800, tag=中国移动周六抽奖, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},"draw"], enable={arg1}
+cron {arg11} script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.11, timeout=1800, tag=中国移动周日抽奖, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},"draw"], enable={arg1}
+cron {arg12} script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.11, timeout=1800, tag=中国移动周三抢券, argument=[{arg4},{arg5},{arg6},{arg7},{arg8},{arg9},"wedgrab"], enable={arg1}
 
 cron {arg14} script-path=https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_yn_turn.js?v=1.1.1, timeout=300, tag=天天大转盘抽奖, enable={arg13}
 
