@@ -1,9 +1,11 @@
-// 云南移动天天大转盘 自动签到+抽奖 · Loon 版（多账号）
+// 云南移动天天大转盘 自动签到+抽奖 · Loon 版（多账号）v1.1.2
+// v1.1.2: 异常格式化，避免通知 [object Object]
 // 凭证来自抓参脚本 cmcc_yn_turn_capture.js（store: cmcc_yn_turn_accounts，按 yn_cid 哈希区分）
 const BASE = 'https://wap.yn.10086.cn';
 const PAGE = BASE + '/act2020/act/1425turn/index?actCode=1425';
 
 function notify(sub, body) { $notification.post('天天大转盘', sub, body || ''); }
+function fmtErr(e) { if (!e) return '未知错误'; if (typeof e === 'string') return e; if (e.message) return String(e.message); try { var j = JSON.stringify(e); if (j && j !== '{}') return j; } catch (_) {} return '未知错误'; }
 function log(s) { console.log('[天天大转盘] ' + s); }
 
 function ynHash(s) {
@@ -151,13 +153,13 @@ async function runAccount(label, acc) {
       try {
         await runAccount('账号' + (i + 1), accounts[keys[i]]);
       } catch (e) {
-        log('账号' + (i + 1) + ' 异常 ' + e);
-        notify('账号' + (i + 1) + ' 运行异常', String(e));
+        log('账号' + (i + 1) + ' 异常 ' + fmtErr(e));
+        notify('账号' + (i + 1) + ' 运行异常', fmtErr(e));
       }
     }
   } catch (e) {
-    log('异常 ' + e);
-    notify('运行异常', String(e));
+    log('异常 ' + fmtErr(e));
+    notify('运行异常', fmtErr(e));
   }
   $done({});
 })();
