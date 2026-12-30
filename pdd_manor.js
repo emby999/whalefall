@@ -8,7 +8,7 @@
  *   2) cron 定时任务：拉取果园页面 SSR 状态(tubetoken/水滴/作物) -> 三餐领水(37265) -> 气泡领水(200263)
  *                     -> 每日打卡(36069)/免费化肥(37210)/免费水滴(36155)/储水罐(201763)/达标任务
  *                     -> 闯关领水(201802 浇水前后双检) -> 真人节奏浇水 -> 好友偷水(最多2位)
- *                     -> 遇到 10018 风控立即熔断停手
+ *                     -> 遇到 10018 风控：浇水优先照常（降速），偷水/批量任务跳过
  *
  * 定时执行无静默跳过门禁：每次定时触发或手动运行都会完整执行、打印 [pdd_manor] 日志并发送 $notify 通知。
  */
@@ -23,9 +23,9 @@ const CONF = {
     201488, 201634, 200370, 200144, 200338, 200217, 200214,
     200250, 200251, 201763, 202003, 201011, 201816, 201089,
   ],
-  waterTimes: 3,
+  waterTimes: 10, // 单轮浇水上限（实际次数按水滴量算）
   waterAmount: 100,
-  minWater: 200,
+  minWater: 0, // 留底水滴，默认不留
   stealWater: true,
   claimMissions: true,
   doBrowse: true,
@@ -78,14 +78,6 @@ function validWater(val) {
 function todayStr() {
   const d = new Date();
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-}
-
-function errMsg(e) {
-  if (!e) return 'unknown error';
-  if (typeof e === 'string') return e;
-  if (e.message) return String(e.message);
-  try { const j = JSON.stringify(e); if (j && j !== '{}') return j; } catch (_) {}
-  try { return String(e); } catch (_) { return 'unknown error'; }
 }
 
 function secondsSinceMidnight() {
@@ -221,16 +213,8 @@ function extractRawData(html) {
 
 // ========================= HTTP 请求封装 =========================
 function httpFetch(opts) {
-  const attempt = () => new Promise((resolve, reject) => {
-    let ret;
-    try { ret = $task.fetch(Object.assign({ timeout: 30 }, opts)); }
-    catch (e) { reject(new Error(errMsg(e))); return; }
-    Promise.resolve(ret).then(resolve, e => reject(new Error(errMsg(e))));
-  });
-  return attempt().catch(async e => {
-    console.log('[pdd_manor] fetch retry: ' + errMsg(e) + ' url=' + String(opts && opts.url || '').slice(0, 80));
-    await sleep(2000);
-    return attempt();
+  return new Promise((resolve, reject) => {
+    $task.fetch(opts).then(resolve, reject);
   });
 }
 
@@ -250,7 +234,6 @@ async function fetchGardenState(state) {
     state.cookie = mergeCookies(state.cookie, sc);
     pset(K.cookie, state.cookie);
   }
-  console.log('[pdd_manor] garden page status=' + (resp.statusCode || resp.status || '?') + ' bodyLen=' + String(resp.body || '').length);
   const rawData = extractRawData(resp.body || '');
   const info = rawData && rawData.globalStore && rawData.globalStore.playerInfo && rawData.globalStore.playerInfo.user_manor_info;
   return info || null;
@@ -351,6 +334,58 @@ async function claim201802Ready(state, summary) {
 }
 
 // ========================= 果园自动化流程 =========================
+
+// 浇水（核心操作）：次数按水滴量算，单轮上限 waterTimes；10018 后仍浇但降速，浇水本身遇风控才停
+async function doWatering(state, lines, opts) {
+  const perCost = opts.perCost, minWater = opts.minWater;
+  const cap = Math.max(0, opts.waterTimes - (state.wateredTotal || 0));
+  const affordable = Math.floor(Math.max(0, state.waterAmount - minWater) / perCost);
+  const planned = Math.min(cap, affordable);
+  if (planned <= 0) {
+    if (!opts.quiet) lines.push('ℹ️ 浇水: 剩余水滴 ' + state.waterAmount + 'g，保留阈值 ' + minWater + 'g');
+    return 0;
+  }
+  let cnt = 0, err = '';
+  for (let i = 0; i < planned; i++) {
+    if (state.waterAmount - perCost < minWater) break;
+    if (i > 0) await humanDelay(state.riskTripped ? 3000 : 1000, state.riskTripped ? 5000 : 3000);
+    try {
+      const wRes = await manorPost('/manor/water/cost', {
+        screen_token: state.tubetoken || '',
+        atw: i > 0,
+        location_auth: false,
+        last_stay_time: staySeconds(state),
+        can_trigger_random_mission: false,
+        product_scene: 0,
+        minor: false,
+        mission_type: 0,
+        cost_water_amount: perCost,
+        merge_cost: true,
+        fun_id: 'wechat_app_home',
+        lower_end_device: false,
+        cost_water_competition_in_scene_icon: false,
+        is_small_screen: true,
+      }, state);
+      if (wRes.error_code || wRes.error_msg) {
+        err = String(wRes.error_msg || wRes.error_code);
+        checkRisk(wRes, state);
+        break;
+      }
+      cnt++;
+      state.wateredTotal = (state.wateredTotal || 0) + 1;
+      if (validWater(wRes.now_water_amount)) state.waterAmount = Number(wRes.now_water_amount);
+      else state.waterAmount -= perCost;
+      if (wRes.product) state.product = wRes.product;
+    } catch (e) {
+      err = e && e.message ? e.message : String(e);
+      break;
+    }
+  }
+  if (cnt > 0) lines.push('🚿 浇水: ' + cnt + ' 次 (共 ' + (cnt * perCost) + 'g)');
+  else if (err) lines.push('⚠️ 浇水受阻: ' + err);
+  return cnt;
+}
+
 async function runManorFlows(state, lines) {
   const claimMissions = pbool(K.claimMissions, CONF.claimMissions);
   const stealWater = pbool(K.stealWater, CONF.stealWater);
@@ -364,12 +399,7 @@ async function runManorFlows(state, lines) {
   state.act201802 = null;
 
   // 1) 获取 SSR 初始状态
-  let info = null;
-  try { info = await fetchGardenState(state); }
-  catch (e) {
-    lines.push('⚠️ 果园页面请求失败: ' + errMsg(e) + '（检查节点/分流，mobile.yangkeduo.com 需能直连或走可用节点）');
-    return;
-  }
+  const info = await fetchGardenState(state);
   if (!info || info.error_code === 40001) {
     const errDesc = info && (info.error_msg || info.error_code) ? ' (' + (info.error_msg || info.error_code) + ')' : '';
     lines.push('⚠️ 登录态已失效' + errDesc + '，请在微信小程序重新打开一次多多果园');
@@ -390,6 +420,11 @@ async function runManorFlows(state, lines) {
   const uidMasked = info.uid ? String(info.uid).slice(0, 4) + '****' : (info.nick_name || '本机');
   lines.push('🌳 账号: ' + uidMasked + ' | 初始水滴: ' + state.waterAmount + 'g');
   await humanDelay(1500, 2500);
+
+  // 浇水优先：先把存量水滴浇掉，后面任务触发风控也不影响浇水
+  state.wateredTotal = 0;
+  await doWatering(state, lines, { waterTimes, perCost, minWater });
+  if (state.product) product = state.product;
 
   const c201802Summary = { count: 0, water: 0, browseDone: 0, browseWater: 0, browseDeferred: false, err: '' };
 
@@ -419,7 +454,7 @@ async function runManorFlows(state, lines) {
             lines.push('⚠️ 三餐领水: ' + (mealRes.error_msg || mealRes.error_code));
           }
         } catch (e) {
-          lines.push('⚠️ 三餐领水异常: ' + errMsg(e));
+          lines.push('⚠️ 三餐领水异常: ' + (e && e.message ? e.message : e));
         }
         await humanDelay(2000, 3500);
       }
@@ -448,7 +483,7 @@ async function runManorFlows(state, lines) {
           lines.push('⚠️ 气泡领水: ' + (gainRes.error_msg || gainRes.error_code));
         }
       } catch (e) {
-        lines.push('⚠️ 气泡领水异常: ' + errMsg(e));
+        lines.push('⚠️ 气泡领水异常: ' + (e && e.message ? e.message : e));
       }
       await humanDelay(2000, 3500);
     }
@@ -626,7 +661,7 @@ async function runManorFlows(state, lines) {
           }
         }
       } catch (e) {
-        dailyParts.push('任务查询异常: ' + errMsg(e));
+        dailyParts.push('任务查询异常: ' + (e && e.message ? e.message : e));
       }
     }
 
@@ -638,55 +673,11 @@ async function runManorFlows(state, lines) {
     }
   }
 
-  // 5) 自动浇水（真人间隔节奏 + 递增 last_stay_time）
-  if (waterTimes > 0 && !state.riskTripped) {
-    let wateredCnt = 0;
-    let waterErr = '';
-    for (let i = 0; i < waterTimes; i++) {
-      if (state.waterAmount - perCost < minWater) break;
-      if (i > 0) await humanDelay(2500, 4500);
-      try {
-        const wRes = await manorPost('/manor/water/cost', {
-          screen_token: '',
-          atw: i > 0,
-          location_auth: false,
-          last_stay_time: staySeconds(state),
-          can_trigger_random_mission: false,
-          product_scene: 0,
-          minor: false,
-          mission_type: 0,
-          cost_water_amount: perCost,
-          merge_cost: true,
-          fun_id: 'wechat_app_home',
-          lower_end_device: false,
-          cost_water_competition_in_scene_icon: false,
-          is_small_screen: true,
-        }, state);
-        if (wRes.error_code || wRes.error_msg) {
-          waterErr = String(wRes.error_msg || wRes.error_code);
-          checkRisk(wRes, state);
-          break;
-        }
-        wateredCnt++;
-        if (validWater(wRes.now_water_amount)) state.waterAmount = Number(wRes.now_water_amount);
-        if (wRes.product) product = wRes.product;
-      } catch (e) {
-        waterErr = e && e.message ? e.message : String(e);
-        break;
-      }
-    }
-    if (wateredCnt > 0) {
-      lines.push('🚿 浇水: ' + wateredCnt + ' 次 (共 ' + (wateredCnt * perCost) + 'g)');
-    } else if (waterErr) {
-      lines.push('⚠️ 浇水受阻: ' + waterErr);
-    } else {
-      lines.push('ℹ️ 浇水: 剩余水滴 ' + state.waterAmount + 'g，保留阈值 ' + minWater + 'g');
-    }
-
-    // 浇水后复检 201802（领取因本次浇水刚达标的节点奖励）
-    if (claimMissions && !state.riskTripped) {
-      await claim201802Ready(state, c201802Summary);
-    }
+  // 5) 任务领到的水再浇一轮（10018 后也浇，降速；偷水/浏览等敏感操作仍跳过）
+  await doWatering(state, lines, { waterTimes, perCost, minWater, quiet: true });
+  if (state.product) product = state.product;
+  if (claimMissions && !state.riskTripped) {
+    await claim201802Ready(state, c201802Summary);
   }
 
   // 6) 201802 可选浏览任务（单轮最多 1 项且受时间预算约束）
@@ -784,13 +775,13 @@ async function runManorFlows(state, lines) {
         }
       }
     } catch (e) {
-      lines.push('⚠️ 偷水异常: ' + errMsg(e));
+      lines.push('⚠️ 偷水异常: ' + (e && e.message ? e.message : e));
     }
   }
 
   // 8) 风控保护提示与当前进度汇总
   if (state.riskTripped) {
-    lines.push('🛡️ 风控保护: 触发临时风控(10018)，已主动暂停后续敏感操作，等待下轮定时再试');
+    lines.push('🛡️ 风控: 触发临时风控(10018)，浇水已优先完成，偷水/批量任务本轮跳过');
   }
   const cookieKeyCount = Object.keys(parseCookieStr(state.cookie)).length;
   if ((state.riskTripped || lines.some(l => l.includes('用户状态异常'))) && (cookieKeyCount < 3 || !state.antiToken)) {
@@ -887,7 +878,7 @@ function hookMain() {
       pset(K.legacyToken, tokenVal);
     }
   } catch (e) {
-    console.log('[pdd_manor] hook err: ' + errMsg(e));
+    console.log('[pdd_manor] hook err: ' + (e && e.message ? e.message : e));
   }
   $done({});
 }
@@ -928,7 +919,7 @@ async function cronMain() {
   try {
     await runManorFlows(state, lines);
   } catch (e) {
-    lines.push('⚠️ 执行异常: ' + errMsg(e));
+    lines.push('⚠️ 执行异常: ' + (e && e.message ? e.message : e));
   }
 
   const summary = lines.join('\n——\n');
@@ -944,9 +935,9 @@ if ((typeof $request !== 'undefined' && $request) || (typeof $response !== 'unde
   hookMain();
 } else if (typeof $prefs !== 'undefined' && typeof $task !== 'undefined') {
   cronMain().catch(e => {
-    console.log('[pdd_manor] fatal: ' + (e && e.stack ? e.stack : errMsg(e)));
+    console.log('[pdd_manor] fatal: ' + (e && e.stack ? e.stack : e));
     if (typeof $notify === 'function') {
-      $notify('拼多多多多果园', '执行异常', StringerrMsg(e));
+      $notify('拼多多多多果园', '执行异常', String(e && e.message ? e.message : e));
     }
     $done();
   });
