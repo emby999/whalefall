@@ -797,8 +797,8 @@ function hookMain() {
     const headers = ($request && $request.headers) || {};
 
     const ck = getHeader(headers, 'cookie') || '';
-    const hdrToken = getHeader(headers, 'accesstoken') || '';
-    const anti = getHeader(headers, 'anti-token') || '';
+    const hdrToken = getHeader(headers, 'accesstoken') || getHeader(headers, 'pddaccesstoken') || getHeader(headers, 'x-pdd-accesstoken') || '';
+    const anti = getHeader(headers, 'anti-token') || getHeader(headers, 'anti-content') || '';
     const ua = getHeader(headers, 'user-agent') || '';
     const prevAnti = pget(K.antiToken) || '';
     const capturedAnti = Boolean(anti && anti.length > 50);
@@ -819,7 +819,7 @@ function hookMain() {
     let merged = existing;
     let updated = false;
 
-    if (ck && (ck.includes('PDDAccessToken=') || (prevToken && ckKeyCount > 1))) {
+    if (ck && ckKeyCount > 0 && (ck.includes('PDDAccessToken=') || ck.includes('pdd_user_id=') || prevToken || /garden|manor/i.test(url))) {
       merged = mergeCookies(existing, ck.split(';'));
       updated = true;
     } else if (hdrToken) {
@@ -875,7 +875,8 @@ async function cronMain() {
   console.log('[pdd_manor] cron start ' + todayStr());
   let cookie = (pget(K.cookie) || '').trim();
   if (!cookie) {
-    const fallback = (pget('pdd_access_token') || pget(K.legacyToken) || '').trim();
+    let fallback = (pget('pdd_access_token') || pget(K.legacyToken) || '').trim();
+    if (!fallback) { try { const dk = JSON.parse(pget('pdd_qx_state_v1') || '{}') || {}; const m = Object.assign({}, dk.apiCookies || {}, dk.cookies || {}); if (dk.token) m.PDDAccessToken = dk.token; if (dk.uid && !m.pdd_user_id) m.pdd_user_id = dk.uid; if (m.PDDAccessToken) fallback = Object.keys(m).filter(k => m[k]).map(k => k + '=' + m[k]).join('; '); if (dk.antiToken && !pget(K.antiToken)) pset(K.antiToken, dk.antiToken); } catch (e) {} }
     if (fallback) {
       cookie = fallback.includes('=') ? fallback : 'PDDAccessToken=' + fallback;
       pset(K.cookie, cookie);
