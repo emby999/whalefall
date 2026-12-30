@@ -1,5 +1,7 @@
-const url = $request.url;
-let body = $response.body;
+// 拼多多净化 · QX 版 v1.1.1（底栏 + 弹窗/推荐；Loon 版仅底栏 + titan 域名拦截）
+// 基于 ZenmoFeiShi/Qx 的 Pinduoduo.js 适配（原作者 怎么肥事，仓库无 LICENSE，仅供个人学习自用）
+const url = (typeof $request !== 'undefined' && $request && $request.url) || '';
+let body = (typeof $response !== 'undefined' && $response && $response.body) || '';
 
 const keepTabs = ["index.html", "chat_list.html", "personal.html"];
 
@@ -47,7 +49,8 @@ function splice(s, found, fn) {
   let changed = false;
   for (const it of items) {
     const raw = s.slice(it.start, it.end);
-    const rep = fn(it.k, raw);
+    let rep = null;
+    try { rep = fn(it.k, raw); } catch (e) { continue; }
     if (rep !== null && rep !== raw) {
       s = s.slice(0, it.start) + rep + s.slice(it.end);
       changed = true;
@@ -84,7 +87,7 @@ try {
       return o && typeof o === "object" && o.valid_data !== false ? '{"valid_data":false}' : null;
     });
   }
-  if (out !== null) body = out;
+  if (out !== null && out.length > 2) { JSON.parse(out); body = out; }
 } catch (e) {}
 
-$done({ body });
+$done(body ? { body } : {});

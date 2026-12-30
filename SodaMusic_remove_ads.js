@@ -1,6 +1,7 @@
 /*
 2025-05-18 01:29:34
 by 可莉
+鲸湾整理收录 v1.0.1
 */
 
 (() => {
@@ -15,7 +16,7 @@ by 可莉
     try {
         body = JSON.parse($response.body);
     } catch (e) {
-        console.log(`JSON解析失败: ${e.message}`);
+        console.log(`JSON解析失败: ${(e && e.message) || '未知错误'}`);
         return $done({});
     }
 

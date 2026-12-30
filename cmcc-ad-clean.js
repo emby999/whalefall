@@ -2,9 +2,9 @@
 /*
 @Name：中国移动 App 净化
 @Author：TG@ZenMoFiShi
-@Version：1.0.0
+@Version：1.0.1
 [rewrite_local]
-^https:\/\/client\.app\.coc\.10086\.cn\/biz-orange\/(DN\/init\/getNavigation|DN\/bottomNavigationService\/getNavigationInfo|DN\/homePage\/getTopAreaList|DN\/multipleInterfaces\/aggregationData|DN\/myPageNew\/getMyPageNew|DN\/mypage\/getMyPageWaterFall|SHS\/codeTable\/getHomeCodeTableList|SHS\/codeTable\/getPointConfiqUration|DH\/toast\/august\/getToast|DH\/message_query\/index\/getLatestPushMsg|DH\/msg\/ph\/unReadTotal|DN\/searchWord\/getSearchWordInfo)(\?|$) url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/cmcc-ad-clean.js?v=1.0.0
+^https:\/\/client\.app\.coc\.10086\.cn\/biz-orange\/(DN\/init\/getNavigation|DN\/bottomNavigationService\/getNavigationInfo|DN\/homePage\/getTopAreaList|DN\/multipleInterfaces\/aggregationData|DN\/myPageNew\/getMyPageNew|DN\/mypage\/getMyPageWaterFall|SHS\/codeTable\/getHomeCodeTableList|SHS\/codeTable\/getPointConfiqUration|DH\/toast\/august\/getToast|DH\/message_query\/index\/getLatestPushMsg|DH\/msg\/ph\/unReadTotal|DN\/searchWord\/getSearchWordInfo)(\?|$) url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/cmcc-ad-clean.js?v=1.0.1
 ^https:\/\/res\.app\.coc\.10086\.cn\/zmfs\/blank\.png url reject-img
 ^https:\/\/res\.app\.coc\.10086\.cn\/zmfs\/blank\.html url reject-200
 ^https?:\/\/client\.app\.coc\.10086\.cn\/biz-orange\/DN\/init\/startInit url reject
@@ -214,6 +214,7 @@ function cmTabs(list) {
   var out = [], changed = false;
   for (var i = 0; i < list.length; i++) {
     var n = list[i], ic = String(n && n.iconType);
+    if (!n || typeof n !== "object") { out.push(n); continue; }
     if (ic === "6" || ic === "7") { changed = true; continue; }
     if (ic === "3") {
       if (n.lingxiFlag !== "0" || n.lingxiPicture || n.lingxiPictureGlobal || n.bubble !== "0") changed = true;
@@ -264,13 +265,13 @@ var CM_RULES = {
   "DN/bottomNavigationService/getNavigationInfo": function (b) {
     if (!Array.isArray(b.configProvinceList)) return false;
     var c = false;
-    for (var i = 0; i < b.configProvinceList.length; i++) if (cmTabs(b.configProvinceList[i].navigationList)) c = true;
+    for (var i = 0; i < b.configProvinceList.length; i++) if (b.configProvinceList[i] && cmTabs(b.configProvinceList[i].navigationList)) c = true;
     return c;
   },
   "DN/homePage/getTopAreaList": function (b) {
     if (!Array.isArray(b.areaList)) return false;
     var keep = b.areaList.filter(function (a) {
-      return (a.moduleList || []).some(function (m) { return m.moduleId === "XBMB01" || m.moduleId === "XBZB01"; });
+      return ((a && a.moduleList) || []).some(function (m) { return m && (m.moduleId === "XBMB01" || m.moduleId === "XBZB01"); });
     });
     if (!keep.length) return false;
     var c = keep.length !== b.areaList.length || b.lastPage !== true;
@@ -299,10 +300,10 @@ var CM_RULES = {
   },
   "DN/myPageNew/getMyPageNew": function (b) {
     if (!Array.isArray(b.areaList)) return false;
-    var svc = function (a) { return /我的服务/.test(String(a.areaName)); };
+    var svc = function (a) { return /我的服务/.test(String(a && a.areaName)); };
     if (!b.areaList.some(svc)) return false;
     var before = JSON.stringify(b);
-    b.areaList = b.areaList.filter(function (a) { return svc(a) || String(a.areaName) === "标题栏服务入口"; });
+    b.areaList = b.areaList.filter(function (a) { return svc(a) || String(a && a.areaName) === "标题栏服务入口"; });
     if (Array.isArray(b.cubeList)) b.cubeList = b.cubeList.filter(svc);
     b.areaList.filter(svc).forEach(function (a) { cmNoCorner(a, 0); });
     (b.cubeList || []).forEach(function (a) { cmNoCorner(a, 0); });

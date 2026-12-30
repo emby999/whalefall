@@ -2,13 +2,13 @@
 /*
 @Name：WeTalk 每日签到与视频奖励
 @Author：TG@ZenMoFiShi
-@Version：1.0.1
+@Version：1.0.2
 [rewrite_local]
-^https:\/\/api\.wetalkapp\.com\/app\/(queryBalanceAndBonus|getProfile|getInviteCode|queryInviteInfo) url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.1
-^https:\/\/api\.wetalkapp\.com\/app\/getInviteCode url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.1
+^https:\/\/api\.wetalkapp\.com\/app\/(queryBalanceAndBonus|getProfile|getInviteCode|queryInviteInfo) url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.2
+^https:\/\/api\.wetalkapp\.com\/app\/getInviteCode url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.2
 
 [task_local]
-55 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.1, tag=WeTalk签到与5次视频, require-devices=18784FD7C73A, enabled=true
+55 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.2, tag=WeTalk签到与5次视频, enabled=true
 
 [MITM]
 hostname = api.wetalkapp.com
@@ -143,7 +143,14 @@ function wtHeaders(account) {
   return h;
 }
 function wtError(err) {
-  return (err && (err.error || err.message)) || String(err || '未知错误');
+  const value = err && (err.error || err.message);
+  if (typeof value === 'string' && value) return value;
+  if (value) { try { return JSON.stringify(value); } catch (_) {} }
+  if (typeof err === 'string' && err) return err;
+  if (err && typeof err === 'object') {
+    try { const s = JSON.stringify(err); if (s && s !== '{}') return s; } catch (_) {}
+  }
+  return String(err || '未知错误');
 }
 function wtUserPolicy() {
   try {
@@ -168,7 +175,7 @@ function wtRequest(account, path, extra) {
     try { obj = JSON.parse(resp.body || '{}'); } catch (_) { throw new Error(`HTTP ${resp.statusCode}，响应不是 JSON`); }
     if (resp.statusCode !== 200) throw new Error(`HTTP ${resp.statusCode}`);
     if (obj.retcode !== undefined && obj.retcode !== 0) {
-      const error = new Error(obj.retmsg || '业务请求失败');
+      const error = new Error(typeof obj.retmsg === 'string' && obj.retmsg ? obj.retmsg : '业务请求失败');
       error.code = obj.retcode;
       throw error;
     }
@@ -287,7 +294,7 @@ if (wtIsResponse) {
     wtSave(store);
     if (!old) wtNotify('CK 已获取', `${account.label}\n账号数：${Object.keys(store).length}`);
     else console.log(`[WeTalk] CK 已静默更新：${account.label}`);
-  } catch (e) { wtNotify('CK 获取失败', wtError(e)); }
+  } catch (e) { if (String((e && e.message) || '').indexOf('缺少账号') === 0) console.log('[WeTalk] 抓参参数不全，跳过本次'); else wtNotify('CK 获取失败', wtError(e)); }
   $done({});
 } else {
   wtTask().catch(e => wtNotify('任务异常', wtError(e))).then(() => $done(), () => $done());

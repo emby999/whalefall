@@ -1,5 +1,5 @@
 #!name = 拼多多净化
-#!desc = 底栏精简为首页 / 聊天 / 我的，基于 ZenmoFeiShi/Qx 的 Pinduoduo 适配（适配拼多多 8.29.0）。
+#!desc = 底栏精简为首页 / 聊天 / 我的，拦截 titan 广告域名/IP（弹窗/推荐净化仅 QX 版），基于 ZenmoFeiShi/Qx 的 Pinduoduo 适配（适配拼多多 8.29.0），当前 v1.1.1。
 #!author = Whale Cove（原作者 怎么肥事）
 #!homepage = https://github.com/emby999/whalefall
 #!tag = 去广告,拼多多
@@ -7,8 +7,28 @@
 [Argument]
 arg1 = switch,true,tag=净化开关
 
+[Rule]
+DOMAIN,titan.pinduoduo.com,REJECT
+DOMAIN,titan-mt.pinduoduo.com,REJECT
+IP-CIDR,81.69.105.47/32,REJECT
+IP-CIDR,81.69.104.17/32,REJECT
+IP-CIDR,81.69.104.33/32,REJECT
+IP-CIDR,81.69.204.21/32,REJECT
+IP-CIDR,81.69.105.56/32,REJECT
+IP-CIDR,81.69.116.33/32,REJECT
+IP-CIDR,49.235.102.145/32,REJECT
+IP-CIDR,49.235.102.190/32,REJECT
+IP-CIDR,49.235.102.235/32,REJECT
+IP-CIDR,111.231.130.223/32,REJECT
+IP-CIDR,212.129.232.162/32,REJECT
+IP-CIDR,111.231.95.17/32,REJECT
+IP-CIDR,183.194.214.14/32,REJECT
+IP-CIDR,183.194.214.20/32,REJECT
+IP-CIDR,183.194.214.21/32,REJECT
+IP-CIDR,117.185.244.145/32,REJECT
+
 [Script]
-http-response ^https:\/\/api\.pinduoduo\.com\/api\/alexa\/homepage\/hub(\/refresh)?\? tag=拼多多净化-首页, enable={arg1}, requires-body=true, timeout=30, script-path=https://raw.githubusercontent.com/emby999/whalefall/main/pinduoduo_loon.js?v=1.1.0
+http-response ^https:\/\/api\.pinduoduo\.com\/api\/alexa\/homepage\/hub(\/refresh)?\? tag=拼多多净化-首页, enable={arg1}, requires-body=true, timeout=30, script-path=https://raw.githubusercontent.com/emby999/whalefall/main/pinduoduo_loon.js?v=1.1.1
 
 [MITM]
 hostname = api.pinduoduo.com

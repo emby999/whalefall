@@ -1,9 +1,9 @@
 #!name = WeTalk 签到+视频奖励
 #!desc = WeTalk 每日签到 + 5 次视频奖励，自动获取 CK。脚本来自 ZenmoFeiShi/Qx，鲸湾整理收录。
 #!author = TG@ZenMoFiShi
-#!update = 2026-12-24
+#!update = 2026-12-30
 
-^https:\/\/api\.wetalkapp\.com\/app\/(queryBalanceAndBonus|getProfile|getInviteCode|queryInviteInfo) url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.1
-^https:\/\/api\.wetalkapp\.com\/app\/getInviteCode url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.1
+^https:\/\/api\.wetalkapp\.com\/app\/(queryBalanceAndBonus|getProfile|getInviteCode|queryInviteInfo) url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.2
+^https:\/\/api\.wetalkapp\.com\/app\/getInviteCode url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.2
 
 hostname = api.wetalkapp.com
