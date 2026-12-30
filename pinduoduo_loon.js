@@ -1,4 +1,4 @@
-// 拼多多净化底栏 · Loon 版 v1.1.1（2026-12-28 商品售罄后只留底栏，弹窗/推荐净化已移除）
+// 拼多多净化底栏 · Loon 版 v1.1.2（2026-12-28 商品售罄后只留底栏，弹窗/推荐净化已移除）
 // 基于 ZenmoFeiShi/Qx 的 Pinduoduo.js 适配（原作者 怎么肥事，仓库无 LICENSE，仅供个人学习自用）
 const url = (typeof $request !== 'undefined' && $request && $request.url) || '';
 let body = (typeof $response !== 'undefined' && $response && $response.body) || '';
@@ -64,6 +64,7 @@ function pageOf(link) {
 }
 
 try {
+  console.log('[probe] 拼多多净化命中 ' + url.split('?')[0] + ' bodyLen=' + body.length);
   let out = null;
   if (/\/api\/alexa\/homepage\/hub/.test(url)) {
     const f = scanFields(body, 2, ["bottom_tabs", "buffer_bottom_tabs"]);
