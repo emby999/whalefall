@@ -1,6 +1,6 @@
 /**
  * 中国联通(10010) 每日签到 + 月签礼 + 签到任务 + 通通乡村 —— Quantumult X 双模式脚本
- * 版本: v1.0.2（2026-12-30：请求超时+总时限+任务上限，防 QX 挂死断开）
+ * 版本: v1.0.3（2026-12-30：补任务中心/话费红包，串行限次防断开）
  *
  * 用法见同目录 unicom10010.README.md / unicom10010.conf
  *
@@ -599,6 +599,43 @@ async function dailyTasksFlow(cookie, lines) {
   }
 }
 
+
+// ========================= Module 3b: 任务中心 + 话费红包 =========================
+async function taskCenterFlow(cookie, lines) {
+  let done=0, claimed=0;
+  for (let round=0; round<8 && timeLeft()>25000; round++) {
+    const { data } = await httpJson({ url:'https://activity.10010.com/sixPalaceGridTurntableLottery/task/taskList?type=2', method:'GET', headers:actHeaders(cookie) });
+    if (!data || data.code!=='0000') break;
+    const d=data.data||{}; let all=(d.taskList||[]).slice();
+    for (const tag of (d.tagList||[])) all=all.concat(tag.taskDTOList||[]);
+    const claim=all.find(t=>t&&String(t.taskState)==='0'&&t.id);
+    const todo=all.find(t=>t&&String(t.taskState)==='1'&&String(t.taskType)==='5'&&t.id);
+    if (claim) {
+      const { data:rw } = await httpJson({ url:'https://activity.10010.com/sixPalaceGridTurntableLottery/task/getTaskReward?taskId='+encodeURIComponent(claim.id), method:'GET', headers:actHeaders(cookie) });
+      if (rw&&rw.code==='0000') claimed++; else break;
+      await sleep(600); continue;
+    }
+    if (todo) {
+      if (todo.url && /^https?:/.test(todo.url)) { try{ await httpJson({url:todo.url,method:'GET',headers:actHeaders(cookie)}); }catch(e){} await sleep(1200); }
+      const { data:comp } = await httpJson({ url:'https://activity.10010.com/sixPalaceGridTurntableLottery/task/completeTask?taskId='+encodeURIComponent(todo.id)+'&orderId=&systemCode=QDQD', method:'GET', headers:actHeaders(cookie) });
+      if (comp&&comp.code==='0000') done++; else break;
+      await sleep(600); continue;
+    }
+    break;
+  }
+  if (done||claimed) lines.push('✅ 任务中心: 完成 '+done+' 项 | 领奖 '+claimed+' 项');
+}
+async function redPacketFlow(cookie, lines) {
+  try {
+    const { data } = await httpJson({ url:'https://act.10010.com/SigninApp/convert/getTelephone', method:'POST', headers:actHeaders(cookie), body:'' });
+    if (data && data.status==='0000' && data.data) {
+      let msg='🧧 话费红包: '+Number(data.data.telephone||0).toFixed(2)+'元';
+      if (Number(data.data.needexpNumber||0)>0) msg+='（'+data.data.needexpNumber+'元 '+(data.data.month||'')+'月底到期）';
+      lines.push(msg);
+    }
+  } catch(e) {}
+}
+
 // ========================= Module 4: 通通乡村 =========================
 async function ttVillageLogin(unicomCookie) {
   let epayCookie = '';
@@ -963,6 +1000,8 @@ async function cronMain() {
       console.log('[unicom10010] signin done, left='+timeLeft());
       try { if(timeLeft()>20000) await monthSignFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 月签礼异常: ' + errStr(e)); }
       try { if(timeLeft()>20000) await dailyTasksFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 每日任务异常: ' + errStr(e)); }
+      try { if(timeLeft()>30000) await taskCenterFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 任务中心异常: ' + errStr(e)); }
+      try { if(timeLeft()>25000) await redPacketFlow(acct.cookie, acctLines); } catch (e) {}
       try { if(timeLeft()>25000) await ttVillageFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 通通乡村异常: ' + errStr(e)); }
     }
 
