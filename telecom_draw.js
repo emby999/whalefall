@@ -20,11 +20,11 @@
  *   捕获层新增 base64 明文 JSON 请求体解码，抓取真实 sessionKey 与 productNo（v1.8.2）
  *
  * GitHub: https://github.com/TomCatXue/MyCookieCenter
- * 鲸湾补丁 v2.1.0（2026-12-30）：改回抓包模式为默认（不用填账号密码）；补统一登录 Bearer 与天天有礼会话抓参，金豆转盘/天天有礼大转盘靠抓参跑
+ * 鲸湾补丁 v2.2.0（2026-12-30）：改回抓包模式为默认（不用填账号密码）；补统一登录 Bearer 与天天有礼会话抓参，金豆转盘/天天有礼大转盘靠抓参跑
  */
 
 // ==================== 环境兼容层 ====================
-const $ = new Env('中国电信·会员抽奖');
+const $ = new Env('电信签到');
 const isRequest = typeof $request !== 'undefined';
 const isResponse = typeof $response !== 'undefined';
 const CryptoKit = (function() {
@@ -5644,7 +5644,7 @@ return {
 })();
 
 
-const SCRIPT_VERSION = 'v2.1.0';
+const SCRIPT_VERSION = 'v2.2.0';
 // ==================== 业务常量与配置 ====================
 const STORAGE_KEYS = {
   SESSION_KEY: 'telecom_draw_session_key',
@@ -5684,6 +5684,7 @@ async function handleCapture() {
     body = typeof $request.body === 'string' ? $request.body : '';
   }
 
+  $.log('[probe] 抓参命中 '+probePath(url));
   let capturedSessionKey = '';
   let capturedProductNo = '';
   let capturedAct = '';
@@ -5812,6 +5813,10 @@ async function handleCapture() {
 // ==================== 2. 定时抽奖任务入口 (Cron) ====================
 async function handleCron() {
   $.log('[telecom] cron start version=' + SCRIPT_VERSION);
+  try {
+    let _w=null,_r={}; try{_w=JSON.parse($.read(STORAGE_KEYS.WELFARE_AUTH)||'null');}catch(e){} try{_r=JSON.parse($.read('telecom_rights_auth')||'{}');}catch(e){}
+    $.log('[probe] 凭据清单 sessionKey='+maskCred($.read(STORAGE_KEYS.SESSION_KEY))+' 手机号='+(maskPhone($.read(STORAGE_KEYS.PRODUCT_NO))||'无')+' sign='+maskCred(_r.sign)+' rightsCookie='+maskCred(_r.cookie)+' bearer='+maskCred($.read(STORAGE_KEYS.BEARER))+' 天天有礼sessionKey='+maskCred(_w&&_w.sessionKey)+' 天天有礼userId='+maskCred(_w&&_w.userId)+' 山西cookie='+maskCred($.read('sx_benefit_cookie'))+' 上次抓参='+($.read(STORAGE_KEYS.LAST_CAPTURE_TIME)||'无'));
+  } catch(e) { $.log('[probe] 凭据清单读取失败 '+errText(e)); }
   let done=false; const finish=()=>{if(!done){done=true;$.done();}};
   const watchdog=setTimeout(()=>{$.log('[telecom] watchdog timeout');finish();},150000);
   try { await executeAllLotteryTasks('定时调度'); } catch(e){ $.log('[telecom] cron error '+errText(e)); }
@@ -5841,7 +5846,7 @@ async function executeForAccount(triggerSource, sessionKey, productNo, ctx) {
     const rl = [];
     try { rl.push(await runJindouTasks(productNo, ctx)); } catch(e){ rl.push({name:'金豆签到任务',status:'异常',details:errText(e),isWinning:false}); }
     try { rl.push(await runWelfareWheel(ctx)); } catch(e){ rl.push({name:'天天有礼大转盘',status:'异常',details:errText(e),isWinning:false}); }
-    $.notify('中国电信 · 战报', maskPhone(productNo), rl.map((r,i)=>`${i+1}. ${r.name}: ${r.status} (${r.details})`).join('\n'));
+    $.notify('电信签到 · 战报', maskPhone(productNo), rl.map((r,i)=>`${i+1}. ${r.name}: ${r.status} (${r.details})`).join('\n'));
     return;
   }
 
@@ -5956,7 +5961,7 @@ async function executeForAccount(triggerSource, sessionKey, productNo, ctx) {
     ? (hasWinning ? '🎉 周三会员日抽奖中奖啦！' : '周三会员日全套抽奖完成')
     : (hasWinning ? '🎉 幸运抽奖中奖啦！' : '幸运抽奖完成');
 
-  $.notify('中国电信 · 会员抽奖战报', subTitle + ' ' + maskPhone(productNo), notifyBody);
+  $.notify('电信签到 · 战报', subTitle + ' ' + maskPhone(productNo), notifyBody);
 }
 
 // ==================== 4. 周三会员日抽奖实现 ====================
@@ -6490,14 +6495,20 @@ async function queryEquityCoinBalance(sessionKey, productNo) {
 // 凭据失效单日仅提醒一次
 
 function maskPhone(p){ return String(p||'').replace(/(\d{3})\d{4}(\d{4})/,'$1****$2'); }
+function probePath(url){ try{ const u=new URL(url); return u.host+u.pathname; }catch(e){ return String(url||'').split('?')[0]; } }
+function probeLog(method, url, status, t0, err){
+  $.log('[probe] '+method+' '+probePath(url)+' -> '+(err?('ERR '+errText(err)):status)+' '+(Date.now()-t0)+'ms');
+}
+function maskCred(v){ v=String(v||''); return v?('有 len='+v.length+' '+v.slice(0,4)+'***'):'无'; }
 function httpReq(method, url, headers, body){
   const opt = {url, headers:headers||{}, body};
-  let p;
-  if ($.isQuanX) p = $task.fetch({url, method, headers:opt.headers, body}).then(r=>r&&r.body);
-  else if ($.isLoon || $.isSurge) p = new Promise((res,rej)=>{ const fn = method==='GET'?$httpClient.get:$httpClient.post; fn(opt,(e,r,b)=>e?rej(e):res(b)); });
-  else p = fetch(url,{method,headers:opt.headers,body}).then(r=>r.text());
+  const t0=Date.now(); let p;
+  if ($.isQuanX) p = $task.fetch({url, method, headers:opt.headers, body}).then(r=>{probeLog(method,url,(r&&(r.statusCode||r.status))||'?',t0);return r&&r.body;});
+  else if ($.isLoon || $.isSurge) p = new Promise((res,rej)=>{ const fn = method==='GET'?$httpClient.get:$httpClient.post; fn(opt,(e,r,b)=>{ if(e){probeLog(method,url,'',t0,e);rej(e);} else {probeLog(method,url,(r&&r.status)||'?',t0);res(b);} }); });
+  else p = fetch(url,{method,headers:opt.headers,body}).then(r=>{probeLog(method,url,r.status,t0);return r.text();});
   return Promise.race([p, new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout 15s '+url.split('/')[2])),15000))])
-    .then(txt=>{ try{return JSON.parse(txt);}catch(e){return txt;} });
+    .then(txt=>{ try{return JSON.parse(txt);}catch(e){return txt;} })
+    .catch(e=>{ if(String(errText(e)).indexOf('timeout')===0) probeLog(method,url,'',t0,e); throw e; });
 }
 function parseDrawPrize(dr){
   const s=JSON.stringify(dr||{});
@@ -6725,22 +6736,24 @@ function Env(name) {
   };
 
   this.httpPost = opt => {
+    const t0 = Date.now();
+    const plog = (status, err) => { try{ probeLog('POST', opt.url, status, t0, err); }catch(e){} };
     return new Promise((resolve, reject) => {
       if (this.isLoon || this.isSurge) {
         $httpClient.post(opt, (err, resp, body) => {
-          if (err) reject(err);
-          else resolve(body);
+          if (err) { plog('', err); reject(err); }
+          else { plog((resp && resp.status) || '?'); resolve(body); }
         });
       } else if (this.isQuanX) {
         $task.fetch({ url: opt.url, method: 'POST', headers: opt.headers || {}, body: opt.body })
-          .then(resp => resolve(resp && resp.body))
-          .catch(err => reject(new Error(errText(err))));
+          .then(resp => { plog((resp && (resp.statusCode || resp.status)) || '?'); resolve(resp && resp.body); })
+          .catch(err => { plog('', err); reject(new Error(errText(err))); });
       } else if (this.isNode) {
         fetch(opt.url, {
           method: 'POST',
           headers: opt.headers,
           body: opt.body
-        }).then(r => r.text()).then(resolve).catch(reject);
+        }).then(r => { plog(r.status); return r.text(); }).then(resolve).catch(e => { plog('', e); reject(e); });
       }
     });
   };
