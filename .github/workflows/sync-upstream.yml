@@ -37,6 +37,7 @@ jobs:
                   o=t
                   t=t.replace('emby77/whalefall','emby999/whalefall')
                   t=t.replace('emby77.github.io/whalefall','emby999.github.io/whalefall')
+                  t=t.replace('https://quantumultx.x77.kdns.fr/m/qishui.conf','https://raw.githubusercontent.com/emby999/whalefall/main/docs/qx/qishui.snippet')
                   t=t.replace('https://quantumultx.x77.kdns.fr/s/qishui-clean.js','https://raw.githubusercontent.com/emby999/whalefall/main/qishui-clean.js')
                   if p.endswith('cmcc_sign_loon.js'):
                       t=t.replace('var $prefs = {','globalThis.$prefs = {')
