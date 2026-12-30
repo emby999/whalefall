@@ -10,9 +10,9 @@ arg2 = switch,true,tag=抓参
 arg3 = input,"30 7,12,19 * * *",tag=定时
 
 [Script]
-http-request ^https?:\/\/mobile\.yangkeduo\.com\/ script-path=https://raw.githubusercontent.com/emby999/whalefall/main/jd_wrapper_loon.js?v=1.0.1, requires-body=false, timeout=60, argument=https://raw.githubusercontent.com/emby999/whalefall/main/pdd_manor.js?v=1.0.5, tag=果园抓参-网页版, enable={arg2}
-http-request ^https?:\/\/api\.pinduoduo\.com\/ script-path=https://raw.githubusercontent.com/emby999/whalefall/main/jd_wrapper_loon.js?v=1.0.1, requires-body=false, timeout=60, argument=https://raw.githubusercontent.com/emby999/whalefall/main/pdd_manor.js?v=1.0.5, tag=果园抓参-App, enable={arg2}
-cron {arg3} script-path=https://raw.githubusercontent.com/emby999/whalefall/main/jd_wrapper_loon.js?v=1.0.1, timeout=600, argument=https://raw.githubusercontent.com/emby999/whalefall/main/pdd_manor.js?v=1.0.5, tag=多多果园, enable={arg1}
+http-request ^https?:\/\/mobile\.yangkeduo\.com\/ script-path=https://raw.githubusercontent.com/emby999/whalefall/main/jd_wrapper_loon.js?v=1.0.1, requires-body=false, timeout=60, argument=https://raw.githubusercontent.com/emby999/whalefall/main/pdd_manor.js?v=1.0.6, tag=果园抓参-网页版, enable={arg2}
+http-request ^https?:\/\/api\.pinduoduo\.com\/ script-path=https://raw.githubusercontent.com/emby999/whalefall/main/jd_wrapper_loon.js?v=1.0.1, requires-body=false, timeout=60, argument=https://raw.githubusercontent.com/emby999/whalefall/main/pdd_manor.js?v=1.0.6, tag=果园抓参-App, enable={arg2}
+cron {arg3} script-path=https://raw.githubusercontent.com/emby999/whalefall/main/jd_wrapper_loon.js?v=1.0.1, timeout=600, argument=https://raw.githubusercontent.com/emby999/whalefall/main/pdd_manor.js?v=1.0.6, tag=多多果园, enable={arg1}
 
 [MITM]
 hostname = mobile.yangkeduo.com, api.pinduoduo.com, m.pinduoduo.net, *.yangkeduo.com
