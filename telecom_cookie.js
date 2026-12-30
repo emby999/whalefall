@@ -9,11 +9,11 @@
  * 纯捕获与就地同步层，严格去重与防抖，同凭据静默跳过，凭据发生变化时立即通知。
  *
  * @Author: TomCatXue
- * @Version: 3.0.1 (电信全系聚合纯抓取版)
+ * @Version: 3.1.0 (电信全系聚合纯抓取版，含转盘 Bearer/天天有礼会话)
  * @Date: 2026-10-21
  */
 
-const SCRIPT_VERSION = "2026-12-30.r1";
+const SCRIPT_VERSION = "2026-12-30.r2";
 const $ = new Env("中国电信 · 凭据捕获");
 const NOTIFY_GAP_MS = 10 * 1000;
 
@@ -49,6 +49,10 @@ const STORAGE_KEYS = {
     // 等级权益
     RIGHTS_AUTH: "telecom_rights_auth",
     RIGHTS_NOTIFY_TIME: "telecom_rights_last_notify_time",
+    // 转盘（统一登录 Bearer / 天天有礼会话）
+    BEARER: "telecom_draw_bearer",
+    WELFARE_AUTH: "telecom_welfare_auth",
+    WHEEL_NOTIFY_TIME: "telecom_wheel_last_notify_time",
     // 山西福利
     SX_COOKIE: "sx_benefit_cookie",
     SX_URL: "sx_benefit_url",
@@ -101,7 +105,16 @@ const STORAGE_KEYS = {
     }
 
     // =========================================================================
-    // 3. 【山西AI福利】(wx.sx.189.cn)
+    // 3. 【转盘】(wapact.189.cn 统一登录 Bearer / 天天有礼会话)
+    // =========================================================================
+    if (/wapact\.189\.cn/i.test(url)) {
+        handleWheel(url, headers, body, isResp);
+        finish();
+        return;
+    }
+
+    // =========================================================================
+    // 4. 【山西AI福利】(wx.sx.189.cn)
     // =========================================================================
     if (/wx\.sx\.189\.cn/i.test(url)) {
         handleShanxi(url, headers);
@@ -240,7 +253,7 @@ function handleRightsRequest(url, headers, body) {
         $.setdata(JSON.stringify(existing), STORAGE_KEYS.RIGHTS_AUTH);
         $.setdata(String(Date.now()), STORAGE_KEYS.RIGHTS_NOTIFY_TIME);
         $.msg("中国电信 · 等级权益", "🎉 等级权益 sign 凭据已锁定",
-            `• sign: ${existing.sign.slice(0, 8)}...\n• 会话就绪，可在 BoxJS 查看留存`);
+            `• sign: ${existing.sign.slice(0, 8)}...\n• 会话就绪`);
         $.log(`[电信权益] sign 凭据已更新: ${existing.sign.slice(0, 8)}...`);
     }
 }
@@ -275,6 +288,62 @@ function handleRightsResponse(url, headers, body) {
             $.setdata(JSON.stringify(existing), STORAGE_KEYS.RIGHTS_AUTH);
         }
     } catch (e) {}
+}
+
+// -----------------------------------------------------------------------------
+// 转盘处理逻辑（金豆转盘 Bearer / 天天有礼大转盘会话）
+// -----------------------------------------------------------------------------
+function handleWheel(url, headers, body, isResp) {
+    let updated = [];
+    // 请求头 Authorization: Bearer xxx（金豆转盘 gateway 请求）
+    const auth = getHeader(headers, "authorization");
+    if (auth && /^Bearer\s+\S+/i.test(auth)) {
+        if ($.getdata(STORAGE_KEYS.BEARER) !== auth) { $.setdata(auth, STORAGE_KEYS.BEARER); updated.push("金豆转盘 Bearer"); }
+    }
+    // 天天有礼请求头 userId/sessionKey + 请求体 phone/provinceCode/authorId
+    const uid = getHeader(headers, "userid");
+    const sk = getHeader(headers, "sessionkey");
+    if (uid && sk && /yzf1\//i.test(url)) {
+        let info = {};
+        try { info = JSON.parse($.getdata(STORAGE_KEYS.WELFARE_AUTH) || "{}"); } catch (e) {}
+        let changed = info.userId !== uid || info.sessionKey !== sk;
+        info.userId = uid; info.sessionKey = sk;
+        try {
+            const b = body ? JSON.parse(body) : null;
+            if (b) {
+                for (const k of ["phone", "productNo", "provinceCode", "province", "cityCode", "city", "authorId"]) {
+                    if (b[k] !== undefined && info[k] !== b[k]) { info[k] = b[k]; changed = true; }
+                }
+            }
+        } catch (e) {}
+        if (changed) { $.setdata(JSON.stringify(info), STORAGE_KEYS.WELFARE_AUTH); updated.push("天天有礼会话"); }
+    }
+    // 响应体：统一登录 biz.token / 天天有礼 dispatch/login result
+    if (isResp && body) {
+        try {
+            const data = JSON.parse(body);
+            const tok = data && data.biz && data.biz.token;
+            if (tok) {
+                const bearer = "Bearer " + tok;
+                if ($.getdata(STORAGE_KEYS.BEARER) !== bearer) { $.setdata(bearer, STORAGE_KEYS.BEARER); updated.push("金豆转盘 Bearer"); }
+            }
+            const r = data && data.success && data.result;
+            if (r && r.sessionKey && r.userId) {
+                let info = {};
+                try { info = JSON.parse($.getdata(STORAGE_KEYS.WELFARE_AUTH) || "{}"); } catch (e) {}
+                const merged = Object.assign({}, info, r);
+                if (JSON.stringify(merged) !== JSON.stringify(info)) { $.setdata(JSON.stringify(merged), STORAGE_KEYS.WELFARE_AUTH); updated.push("天天有礼会话"); }
+            }
+        } catch (e) {}
+    }
+    if (updated.length) {
+        const last = Number($.getdata(STORAGE_KEYS.WHEEL_NOTIFY_TIME) || 0);
+        if (Date.now() - last >= NOTIFY_GAP_MS) {
+            $.setdata(String(Date.now()), STORAGE_KEYS.WHEEL_NOTIFY_TIME);
+            $.msg("中国电信 · 转盘", "🎉 转盘凭据已捕获", "• " + updated.join(" / ") + "\n• 定时任务将自动抽转盘");
+        }
+        $.log("[电信转盘] 凭据已更新: " + updated.join(","));
+    }
 }
 
 // -----------------------------------------------------------------------------
