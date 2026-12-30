@@ -16,7 +16,7 @@
 ^https://(beta-luna\.douyin|api5-lq\.qishui)\.com/luna/activities\? url reject-dict
 # 播放页视频流
 ^https://(beta-luna\.douyin|api5-lq\.qishui|api\.qishui)\.com/luna/feed/song-tab(\?|$) url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/qishui-clean.js
-^https://(beta-luna\.douyin|api5-lq\.qishui)\.com/luna/me/recently-played-media\? url script-response-body https://raw.githubusercontent.com/Moli-X/Tool/X/Loon/Plugin/Kelee/Script/SodaMusic_remove_ads.js
+^https://(beta-luna\.douyin|api5-lq\.qishui)\.com/luna/me/recently-played-media\? url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/SodaMusic_remove_ads.js
 # 播放器提示语/关注的人喜欢了
 ^https://(beta-luna\.douyin|api5-lq\.qishui|api\.qishui)\.com/luna/card(\?|$) url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/qishui-clean.js
 # 播放器视频广告

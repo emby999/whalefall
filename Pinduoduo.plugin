@@ -1,7 +1,7 @@
 #!name = 拼多多净化
 #!desc = 底栏精简为首页 / 聊天 / 我的，基于 ZenmoFeiShi/Qx 的 Pinduoduo 适配（适配拼多多 8.29.0）。
 #!author = Whale Cove（原作者 怎么肥事）
-#!homepage = https://github.com/emby77/whale-cove
+#!homepage = https://github.com/emby999/whalefall
 #!tag = 去广告,拼多多
 
 [Argument]

@@ -1,7 +1,7 @@
 #!name = 中国电信会员抽奖
 #!desc = 电信5G会员周三抽奖+权益商城幸运抽奖+权益包自动领取。打开电信营业厅App或微信小程序进会员页抓参，每天09:00自动运行。原作者 TomCatXue。
 #!author = Whale Fall（原作者 TomCatXue）
-#!homepage = https://github.com/emby77/whale-cove
+#!homepage = https://github.com/emby999/whalefall
 #!tag = 签到,中国电信
 
 [Argument]
