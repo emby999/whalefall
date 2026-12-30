@@ -29,7 +29,7 @@
       "scripts": [
         {
           "name": "电信会员抽奖",
-          "script": "https://raw.githubusercontent.com/emby999/whalefall/main/telecom_draw.js?v=2.0.0"
+          "script": "https://raw.githubusercontent.com/emby999/whalefall/main/telecom_draw.js?v=2.0.1"
         }
       ]
     }
