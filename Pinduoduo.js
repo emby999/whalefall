@@ -1,4 +1,4 @@
-// 拼多多净化 · QX 版 v1.1.1（底栏 + 弹窗/推荐；Loon 版仅底栏 + titan 域名拦截）
+// 拼多多净化 · QX 版 v1.1.2（底栏 + 弹窗/推荐；Loon 版仅底栏 + titan 域名拦截）
 // 基于 ZenmoFeiShi/Qx 的 Pinduoduo.js 适配（原作者 怎么肥事，仓库无 LICENSE，仅供个人学习自用）
 const url = (typeof $request !== 'undefined' && $request && $request.url) || '';
 let body = (typeof $response !== 'undefined' && $response && $response.body) || '';
@@ -64,6 +64,7 @@ function pageOf(link) {
 }
 
 try {
+  console.log('[probe] 拼多多净化命中 ' + url.split('?')[0] + ' bodyLen=' + body.length);
   let out = null;
   if (/\/api\/alexa\/homepage\/hub/.test(url)) {
     const f = scanFields(body, 2, ["bottom_tabs", "buffer_bottom_tabs"]);
