@@ -4,11 +4,11 @@
 @Author：TG@ZenMoFiShi
 @Version：1.0.1
 [rewrite_local]
-^https:\/\/api\.pingmeapp\.net\/app\/(queryBalanceAndBonus|getProfile|getInviteCode|queryInviteInfo) url script-request-header https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/pingme.js?v=1.0.1
-^https:\/\/api\.pingmeapp\.net\/app\/getInviteCode url script-response-body https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/pingme.js?v=1.0.1
+^https:\/\/api\.pingmeapp\.net\/app\/(queryBalanceAndBonus|getProfile|getInviteCode|queryInviteInfo) url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/pingme.js?v=1.0.1
+^https:\/\/api\.pingmeapp\.net\/app\/getInviteCode url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/pingme.js?v=1.0.1
 
 [task_local]
-25 8 * * * https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/pingme.js?v=1.0.1, tag=PingMe签到与5次视频, require-devices=18784FD7C73A, enabled=true
+25 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/pingme.js?v=1.0.1, tag=PingMe签到与5次视频, require-devices=18784FD7C73A, enabled=true
 
 [MITM]
 hostname = api.pingmeapp.net
