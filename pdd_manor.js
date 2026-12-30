@@ -57,6 +57,16 @@ function pget(key) {
   return null;
 }
 function pset(key, val) { try { $prefs.setValueForKey(String(val), key); } catch (e) {} }
+function fmtErr(e) {
+  if (!e) return 'unknown error';
+  if (typeof e === 'string') return e;
+  if (e.message) return String(e.message);
+  try { const j = JSON.stringify(e); if (j && j !== '{}') return j; } catch (_) {}
+  const parts = [];
+  ['error','code','status','statusCode','description','reason'].forEach(k => { if (e[k] !== undefined) parts.push(k + '=' + e[k]); });
+  if (parts.length) return parts.join(' ');
+  try { return 'reject object keys=[' + Object.keys(e).join(',') + ']'; } catch (_) { return 'unknown reject'; }
+}
 function pbool(key, fallback) {
   const v = pget(key);
   if (v === null || v === undefined || v === '') return fallback;
@@ -222,6 +232,30 @@ function httpFetch(opts) {
 }
 
 async function fetchGardenState(state) {
+  let resp;
+  try {
+    resp = await fetchGardenOnce(state);
+  } catch (e) {
+    console.log('[pdd_manor] garden page fetch failed, retry: ' + fmtErr(e));
+    await humanDelay(3000, 5000);
+    try { resp = await fetchGardenOnce(state); }
+    catch (e2) {
+      console.log('[pdd_manor] garden page fetch failed again: ' + fmtErr(e2));
+      return { error_code: 'fetch_failed', error_msg: fmtErr(e2) };
+    }
+  }
+  console.log('[pdd_manor] garden page status=' + (resp.statusCode || resp.status || '?') + ' bodyLen=' + String(resp.body || '').length);
+  const sc = getHeader(resp.headers, 'set-cookie');
+  if (sc) {
+    state.cookie = mergeCookies(state.cookie, sc);
+    pset(K.cookie, state.cookie);
+  }
+  const rawData = extractRawData(resp.body || '');
+  const info = rawData && rawData.globalStore && rawData.globalStore.playerInfo && rawData.globalStore.playerInfo.user_manor_info;
+  return info || null;
+}
+
+async function fetchGardenOnce(state) {
   const resp = await httpFetch({
     url: CONF.gardenUrl,
     method: 'GET',
@@ -232,14 +266,7 @@ async function fetchGardenState(state) {
       'Cookie': state.cookie,
     },
   });
-  const sc = getHeader(resp.headers, 'set-cookie');
-  if (sc) {
-    state.cookie = mergeCookies(state.cookie, sc);
-    pset(K.cookie, state.cookie);
-  }
-  const rawData = extractRawData(resp.body || '');
-  const info = rawData && rawData.globalStore && rawData.globalStore.playerInfo && rawData.globalStore.playerInfo.user_manor_info;
-  return info || null;
+  return resp;
 }
 
 async function manorPostOnce(path, payload, state) {
@@ -395,7 +422,7 @@ async function doWatering(state, lines, opts) {
       else state.waterAmount -= perCost;
       if (wRes.product) state.product = wRes.product;
     } catch (e) {
-      err = e && e.message ? e.message : String(e);
+      err = fmtErr(e);
       break;
     }
   }
@@ -418,6 +445,7 @@ async function runManorFlows(state, lines) {
 
   // 1) 获取 SSR 初始状态
   const info = await fetchGardenState(state);
+  if (info && info.error_code === 'fetch_failed') { lines.push('⚠️ 果园页面请求失败: ' + info.error_msg + '（检查节点/分流，mobile.yangkeduo.com 需可达）'); return; }
   if (!info || info.error_code === 40001) {
     const errDesc = info && (info.error_msg || info.error_code) ? ' (' + (info.error_msg || info.error_code) + ')' : '';
     lines.push('⚠️ 登录态已失效' + errDesc + '，请在微信小程序重新打开一次多多果园');
@@ -472,7 +500,7 @@ async function runManorFlows(state, lines) {
             lines.push('⚠️ 三餐领水: ' + (mealRes.error_msg || mealRes.error_code));
           }
         } catch (e) {
-          lines.push('⚠️ 三餐领水异常: ' + (e && e.message ? e.message : e));
+          lines.push('⚠️ 三餐领水异常: ' + fmtErr(e));
         }
         await humanDelay(2000, 3500);
       }
@@ -501,7 +529,7 @@ async function runManorFlows(state, lines) {
           lines.push('⚠️ 气泡领水: ' + (gainRes.error_msg || gainRes.error_code));
         }
       } catch (e) {
-        lines.push('⚠️ 气泡领水异常: ' + (e && e.message ? e.message : e));
+        lines.push('⚠️ 气泡领水异常: ' + fmtErr(e));
       }
       await humanDelay(2000, 3500);
     }
@@ -676,7 +704,7 @@ async function runManorFlows(state, lines) {
           }
         }
       } catch (e) {
-        dailyParts.push('任务查询异常: ' + (e && e.message ? e.message : e));
+        dailyParts.push('任务查询异常: ' + fmtErr(e));
       }
     }
 
@@ -721,7 +749,7 @@ async function runManorFlows(state, lines) {
             c201802Summary.err = String(bRes.error_msg || bRes.error_code);
           }
         } catch (e) {
-          c201802Summary.err = e && e.message ? e.message : String(e);
+          c201802Summary.err = fmtErr(e);
         }
       } else {
         c201802Summary.browseDeferred = true;
@@ -788,7 +816,7 @@ async function runManorFlows(state, lines) {
         }
       }
     } catch (e) {
-      lines.push('⚠️ 偷水异常: ' + (e && e.message ? e.message : e));
+      lines.push('⚠️ 偷水异常: ' + fmtErr(e));
     }
   }
 
@@ -891,7 +919,7 @@ function hookMain() {
       pset(K.legacyToken, tokenVal);
     }
   } catch (e) {
-    console.log('[pdd_manor] hook err: ' + (e && e.message ? e.message : e));
+    console.log('[pdd_manor] hook err: ' + fmtErr(e));
   }
   $done({});
 }
@@ -932,7 +960,7 @@ async function cronMain() {
   try {
     await runManorFlows(state, lines);
   } catch (e) {
-    lines.push('⚠️ 执行异常: ' + (e && e.message ? e.message : e));
+    lines.push('⚠️ 执行异常: ' + fmtErr(e));
   }
 
   const summary = lines.join('\n——\n');
@@ -948,9 +976,9 @@ if ((typeof $request !== 'undefined' && $request) || (typeof $response !== 'unde
   hookMain();
 } else if (typeof $prefs !== 'undefined' && typeof $task !== 'undefined') {
   cronMain().catch(e => {
-    console.log('[pdd_manor] fatal: ' + (e && e.stack ? e.stack : e));
+    console.log('[pdd_manor] fatal: ' + (e && e.stack ? e.stack : fmtErr(e)));
     if (typeof $notify === 'function') {
-      $notify('拼多多多多果园', '执行异常', String(e && e.message ? e.message : e));
+      $notify('拼多多多多果园', '执行异常', StringfmtErr(e));
     }
     $done();
   });
