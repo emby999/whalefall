@@ -1,5 +1,6 @@
 /**
  * 京东 Cookie + 设备指纹 + Wskey 抓取 (Quantumult X) - 去重 + 推送锁版
+ * 鲸湾补丁 v20261230：通知只在 Cookie/Wskey 变化时发
  *
  * 圈X 重写: ^https?://(api\.m\.jd\.com|sh\.jd\.com)/ → script-request-body
  *   （必须 body 钩子：uuid/eid/机型 在请求体里，script-request-header 抓不到 body）
@@ -392,6 +393,32 @@ function pushNtfy(body, title, onOk) {
   checkDone();
 }
 
+
+// 凭证是否与已存 CookiesJD 不同（通知只在变化时发，避免逛京东时每 30 秒刷屏）
+function storedCookieDiffers(pin, line) {
+  var raw = "[]";
+  try { if (typeof $prefs !== "undefined") raw = $prefs.valueForKey("CookiesJD") || "[]"; } catch (_) {}
+  var arr; try { arr = JSON.parse(raw); } catch (_) { arr = []; }
+  if (!Array.isArray(arr)) return true;
+  for (var i = 0; i < arr.length; i++) {
+    var c = (arr[i] && arr[i].cookie) || "";
+    if (c.indexOf("pt_pin=" + pin + ";") >= 0 || c.indexOf("pt_pin=" + encodeURIComponent(pin) + ";") >= 0) return c !== line;
+  }
+  return true;
+}
+function storedWskeyDiffers(wskey) {
+  var raw = "[]";
+  try { if (typeof $prefs !== "undefined") raw = $prefs.valueForKey("CookiesJD") || "[]"; } catch (_) {}
+  var arr; try { arr = JSON.parse(raw); } catch (_) { arr = []; }
+  if (!Array.isArray(arr)) return true;
+  for (var i = 0; i < arr.length; i++) {
+    var c = (arr[i] && arr[i].cookie) || "";
+    var m = c.match(/wskey=([^;]+)/);
+    if (m) return m[1] !== wskey;
+  }
+  return true;
+}
+
 // ==================== 主逻辑 ====================
 (function main() {
   var req = typeof $request !== "undefined" ? $request : {};
@@ -406,6 +433,7 @@ function pushNtfy(body, title, onOk) {
   if (!pin) { $done({}); return; }
 
   // BoxJs 短 Cookie 始终同步（本机圈X任务用）
+  var ckChanged = (ptKey && ptPin) ? storedCookieDiffers(pin, "pt_key=" + ptKey + ";pt_pin=" + pin + ";") : false;
   if (ptKey && ptPin) syncCookiesJD(pin, "pt_key=" + ptKey + ";pt_pin=" + pin + ";");
 
   // 设备指纹：采集 + 跨请求合并
@@ -438,7 +466,7 @@ function pushNtfy(body, title, onOk) {
     } else if (now1 - ckLock > 30000) {
       pset(String(now1), "jd_cklock_" + pin);
       needCk = true;
-      doNotify("JD 设备指纹", pin, isFull ? "完整行 " + ckLine.length + "B" : "短 Cookie");
+      if (ckChanged || (isFull && sig !== lastSig)) doNotify("JD 设备指纹", pin, isFull ? "完整行 " + ckLine.length + "B" : "短 Cookie");
       log((isFull ? "推送完整指纹" : "推送短CK") + ": " + pin);
     } else {
       log("推送锁内(30s)，跳过: " + pin);
@@ -448,13 +476,14 @@ function pushNtfy(body, title, onOk) {
   if (wskey) {
     wp = pin || "unknown";
     wsLine = "pin=" + wp + ";wskey=" + wskey + ";";
+    var wsChanged = storedWskeyDiffers(wskey);
     syncCookiesWS(wp, wsLine);
     var wsLock = parseInt(pget("jd_wslock_" + wp)) || 0;
     var now2 = nowMs();
     if (now2 - wsLock > 30000) {
       pset(String(now2), "jd_wslock_" + wp);
       needWs = true;
-      doNotify("JD WSKEY", wp, "wskey=" + wskey.substring(0, 30) + "...");
+      if (wsChanged) doNotify("JD WSKEY", wp, "wskey 已更新");
       log("推送 wskey: " + wp);
     } else {
       log("wskey 推送锁内(30s)，跳过: " + wp);

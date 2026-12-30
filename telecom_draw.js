@@ -20,6 +20,7 @@
  *   捕获层新增 base64 明文 JSON 请求体解码，抓取真实 sessionKey 与 productNo（v1.8.2）
  *
  * GitHub: https://github.com/TomCatXue/MyCookieCenter
+ * 鲸湾补丁 v1.8.3（2026-12-30）：Env 补 Quantumult X 分支（$prefs/$notify/$task.fetch，原 QX 下读不到凭据且请求永不返回）；异常展开打印
  */
 
 // ==================== 环境兼容层 ====================
@@ -5657,8 +5658,8 @@ if (isRequest || isResponse) {
 
 // ==================== 1. 凭据捕获与即时自动触发 ====================
 async function handleCapture() {
-  const url = $request.url || '';
-  const headers = $request.headers || {};
+  const url = (typeof $request !== 'undefined' && $request.url) || (typeof $response !== 'undefined' && $response.url) || '';
+  const headers = (typeof $request !== 'undefined' && $request.headers) || {};
   let body = '';
   if (typeof $response !== 'undefined' && $response.body) {
     body = typeof $response.body === 'string' ? $response.body : '';
@@ -6025,8 +6026,8 @@ async function runLotteryEngine(actNo, actTitle, sessionKey, productNo) {
     return { name: actName, status: '完成', details: detailText, isWinning: isWinning };
 
   } catch (err) {
-    $.log(`[${actTitle}] 执行异常: ${err.message || err}`);
-    return { name: actTitle, status: '异常', details: err.message || err, isWinning: false };
+    $.log(`[${actTitle}] 执行异常: ${errText(err)}`);
+    return { name: actTitle, status: '异常', details: errText(err), isWinning: false };
   }
 }
 
@@ -6058,7 +6059,7 @@ async function sendSessionKeepAlive(sessionKey, productNo) {
       return false;
     }
   } catch(e) {
-    $.log(`[会话保活] 心跳请求失败: ${e.message || e}`);
+    $.log(`[会话保活] 心跳请求失败: ${errText(e)}`);
     return false;
   }
 }
@@ -6127,8 +6128,8 @@ async function runLuckyLottery(actId, actTitle, sessionKey, productNo) {
 
 
   } catch (err) {
-    $.log(`[${actTitle}] 执行异常: ${err.message || err}`);
-    return { name: actTitle, status: '异常', details: err.message || err, isWinning: false };
+    $.log(`[${actTitle}] 执行异常: ${errText(err)}`);
+    return { name: actTitle, status: '异常', details: errText(err), isWinning: false };
   }
 }
 
@@ -6310,7 +6311,7 @@ async function queryUnreceivedCoupons(productNo, sessionKey) {
         return false;
       });
     }
-  } catch (e) { $.log(`[权益扫描] queryCouponList 异常: ${e.message || e}`); }
+  } catch (e) { $.log(`[权益扫描] queryCouponList 异常: ${errText(e)}`); }
 
   // 通道 2：会员专区券凭证列表（与通道 1 互补）
   try {
@@ -6329,7 +6330,7 @@ async function queryUnreceivedCoupons(productNo, sessionKey) {
         return false;
       });
     }
-  } catch (e) { $.log(`[权益扫描] queryVoucherList 异常: ${e.message || e}`); }
+  } catch (e) { $.log(`[权益扫描] queryVoucherList 异常: ${errText(e)}`); }
 
   return candidates;
 }
@@ -6341,8 +6342,8 @@ async function runAutoClaimEquity(sessionKey, productNo) {
   try {
     coupons = await queryUnreceivedCoupons(productNo, sessionKey);
   } catch (e) {
-    $.log(`[权益领取] 扫描异常: ${e.message || e}`);
-    return { name: '权益包自动领取', status: '异常', details: e.message || String(e), isWinning: false };
+    $.log(`[权益领取] 扫描异常: ${errText(e)}`);
+    return { name: '权益包自动领取', status: '异常', details: errText(e), isWinning: false };
   }
 
   if (!coupons.length) {
@@ -6523,23 +6524,34 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-// ==================== 8. 通用 Env 类 (支持 Loon / Surge / Node) ====================
+function errText(e) {
+  if (!e) return '未知错误';
+  if (typeof e === 'string') return e;
+  if (e.message) return String(e.message);
+  if (e.error) return typeof e.error === 'string' ? e.error : errText(e.error);
+  try { return JSON.stringify(e); } catch (_) { return String(e); }
+}
+
+// ==================== 8. 通用 Env 类 (支持 Loon / Surge / Quantumult X / Node) ====================
 function Env(name) {
   this.name = name;
   this.isLoon = typeof $loon !== 'undefined';
-  this.isSurge = typeof $httpClient !== 'undefined' && !this.isLoon;
+  this.isQuanX = typeof $task !== 'undefined' && typeof $prefs !== 'undefined';
+  this.isSurge = typeof $httpClient !== 'undefined' && !this.isLoon && !this.isQuanX;
   this.isNode = typeof module !== 'undefined' && !!module.exports && typeof $persistentStore === 'undefined';
 
   this.log = msg => console.log(`[${this.name}] ${msg}`);
 
   this.read = key => {
     if (this.isLoon || this.isSurge) return $persistentStore.read(key);
+    if (this.isQuanX) return $prefs.valueForKey(key);
     if (this.isNode) return process.env[key] || '';
     return null;
   };
 
   this.write = (val, key) => {
     if (this.isLoon || this.isSurge) return $persistentStore.write(val, key);
+    if (this.isQuanX) return $prefs.setValueForKey(val, key);
     if (this.isNode) { process.env[key] = val; return true; }
     return false;
   };
@@ -6547,6 +6559,7 @@ function Env(name) {
   this.notify = (title, subTitle, detail) => {
     if (this.isLoon) $notification.post(title, subTitle, detail);
     else if (this.isSurge) $notification.post(title, subTitle, detail);
+    else if (this.isQuanX) $notify(title, subTitle, detail);
     else this.log(`[通知] ${title} | ${subTitle}\n${detail}`);
   };
 
@@ -6557,6 +6570,10 @@ function Env(name) {
           if (err) reject(err);
           else resolve(body);
         });
+      } else if (this.isQuanX) {
+        $task.fetch({ url: opt.url, method: 'POST', headers: opt.headers || {}, body: opt.body })
+          .then(resp => resolve(resp && resp.body))
+          .catch(err => reject(new Error(errText(err))));
       } else if (this.isNode) {
         fetch(opt.url, {
           method: 'POST',

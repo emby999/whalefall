@@ -194,8 +194,8 @@ var PLUGINS = [
     "icon": "",
     "color": "linear-gradient(150deg,#e60012,#e60012)",
     "schedule": "15 8 * * *",
-    "version": "v1.0.0",
-    "updated": "2026-12-25",
+    "version": "v1.0.1",
+    "updated": "2026-12-30",
     "category": "签到",
     "desc": "联通每日签到+月签礼+签到任务+通通乡村，凭证自动续期。原作者 xiaotaiye88。",
     "steps": [
@@ -211,7 +211,7 @@ var PLUGINS = [
     },
     "qx": {
       "url": "https://raw.githubusercontent.com/emby999/whalefall/main/docs/qx/unicom.snippet",
-      "task": "15 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/unicom10010.js, tag=中国联通签到, enabled=true"
+      "task": "15 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/unicom10010.js?v=1.0.1, tag=中国联通签到, enabled=true"
     }
   },
   {
@@ -221,8 +221,8 @@ var PLUGINS = [
     "icon": "",
     "color": "linear-gradient(150deg,#004ea2,#004ea2)",
     "schedule": "0 9 * * *",
-    "version": "v1.0.0",
-    "updated": "2026-12-25",
+    "version": "v1.0.1",
+    "updated": "2026-12-30",
     "category": "签到",
     "desc": "电信5G会员周三抽奖+权益商城幸运抽奖+权益包自动领取。原作者 TomCatXue。",
     "steps": [
@@ -230,7 +230,7 @@ var PLUGINS = [
       "打开电信营业厅 App 或微信小程序进会员页抓参",
       "每天 09:00 自动运行"
     ],
-    "mitm": "waphub.189.cn, wappark.189.cn, mapi-h5.bestpay.com.cn, cdn.bestpay.cn",
+    "mitm": "waphub.189.cn, wappark.189.cn, mapi-h5.bestpay.com.cn, cdn.bestpay.cn, spanner.bestpay.com.cn, wx.sx.189.cn",
     "source": "https://github.com/TomCatXue/MyCookieCenter",
     "loon": {
       "url": "https://raw.githubusercontent.com/emby999/whalefall/main/Telecom.plugin",
@@ -238,7 +238,7 @@ var PLUGINS = [
     },
     "qx": {
       "url": "https://raw.githubusercontent.com/emby999/whalefall/main/docs/qx/telecom.snippet",
-      "task": "0 9 * * * https://raw.githubusercontent.com/emby999/whalefall/main/telecom_draw.js, tag=电信会员抽奖, enabled=true"
+      "task": "0 9 * * * https://raw.githubusercontent.com/emby999/whalefall/main/telecom_draw.js?v=1.8.3, tag=电信会员抽奖, enabled=true"
     }
   },
   {
@@ -303,8 +303,8 @@ var PLUGINS = [
     "icon": "",
     "color": "linear-gradient(150deg,#e2231a,#b8160f)",
     "schedule": "每天 02:38 / 15:38",
-    "version": "v1.0.0",
-    "updated": "2026-12-24",
+    "version": "v1.0.1",
+    "updated": "2026-12-30",
     "category": "签到",
     "desc": "京东「首页-赚话费」自动签到做任务，积分换话费。打开京东 App 随便逛逛自动抓 Cookie，多账号按 pt_pin 去重。基于 xiaotaiye88/qx-jd-scripts 的 jd_dwapp.qx.js（上游 6dylan6/jdpro）适配。脚本较大，首次运行加载稍慢。",
     "steps": [
@@ -321,7 +321,7 @@ var PLUGINS = [
     "qx": {
       "url": "https://raw.githubusercontent.com/emby999/whalefall/main/docs/qx/jd-dwapp.snippet",
       "note": "脚本来自原作者",
-      "task": "38 2,15 * * * https://raw.githubusercontent.com/emby999/whalefall/main/jd_dwapp.qx.js?v=v202611260704, tag=积分换话费, enabled=true"
+      "task": "38 2,15 * * * https://raw.githubusercontent.com/emby999/whalefall/main/jd_dwapp.qx.js?v=v20261230, tag=积分换话费, enabled=true"
     }
   },
   {
@@ -331,10 +331,10 @@ var PLUGINS = [
     "icon": "",
     "color": "linear-gradient(150deg,#31c27c,#1a9e5c)",
     "schedule": "每 5 分钟",
-    "version": "v1.0.0",
-    "updated": "2026-12-24",
+    "version": "v1.0.1",
+    "updated": "2026-12-30",
     "category": "签到",
-    "desc": "QQ音乐每日签到、续期、抽奖，复查并领取已达标奖励；听歌、收藏、看视频等任务需在客户端完成，累计视频合并显示进度。每 5 分钟自动运行一轮。基于 ZenmoFeiShi/Qx 的 qqmusic.js v2.0.1 适配。",
+    "desc": "QQ音乐每日签到、续期、抽奖，复查并领取已达标奖励；听歌、收藏、看视频等任务需在客户端完成，累计视频合并显示进度。每 5 分钟自动运行一轮。QX 版 v2.0.1 / Loon 版 v2.3.1，基于 ZenmoFeiShi/Qx 适配。",
     "steps": [
       "一键导入（需已安装并信任 MitM 证书）",
       "打开 QQ 音乐，进入金币签到页一次完成抓参",
@@ -513,6 +513,7 @@ var PLUGINS = [
 ];
 var CATEGORIES = ["全部", "去广告", "会员", "签到", "工具"];
 var CHANGELOG = [
+  "2026-12-30 审计修复：联通 v1.0.1、电信 QX 兼容 v1.8.3/抓参 v3.0.1、京东 v1.0.1、QQ音乐 Loon 版本对齐 v2.3.1",
   "2026-12-28 新增 抖音极速版抓参（判断签到/宝箱接口能否脚本化）",
   "2026-12-25 面板精简：只留常用 11 条",
   "2026-12-25 中国移动签到 v2.3.0：周三/周末/AI豆全套合并",

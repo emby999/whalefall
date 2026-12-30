@@ -1,5 +1,6 @@
 /**
  * 中国联通(10010) 每日签到 + 月签礼 + 签到任务 + 通通乡村 —— Quantumult X 双模式脚本
+ * 版本: v1.0.1（鲸湾审计修复 2026-12-30：异常对象展开打印，避免 [object Object]）
  *
  * 用法见同目录 unicom10010.README.md / unicom10010.conf
  *
@@ -54,6 +55,14 @@ function pbool(key, fallback) {
   if (v === null || v === undefined || v === '') return fallback;
   const s = String(v).trim().toLowerCase();
   return s === 'true' || s === '1';
+}
+
+function errStr(e) {
+  if (!e) return '未知错误';
+  if (typeof e === 'string') return e;
+  if (e.message) return String(e.message);
+  if (e.error) return typeof e.error === 'string' ? e.error : errStr(e.error);
+  try { return JSON.stringify(e); } catch (_) { return String(e); }
 }
 
 function todayStr() {
@@ -423,7 +432,7 @@ async function refreshCookieViaOnLine(arg) {
     }
     return nextCookie;
   } catch (e) {
-    console.log('[unicom10010] onLine refresh err: ' + (e && e.message ? e.message : e));
+    console.log('[unicom10010] onLine refresh err: ' + errStr(e));
     return cookie;
   }
 }
@@ -575,7 +584,7 @@ async function dailyTasksFlow(cookie, lines) {
         }
       }
     } catch (e) {
-      console.log('[unicom10010] task err (' + task.id + '): ' + (e && e.message ? e.message : e));
+      console.log('[unicom10010] task err (' + task.id + '): ' + errStr(e));
     }
   }
 
@@ -746,7 +755,7 @@ async function ttVillageFlow(cookie, lines) {
   try {
     session = await ttVillageLogin(cookie);
   } catch (e) {
-    lines.push('⚠️ 通通乡村: ' + (e && e.message ? e.message : e));
+    lines.push('⚠️ 通通乡村: ' + errStr(e));
     return;
   }
 
@@ -894,7 +903,7 @@ function hookMain() {
       }
     }
   } catch (e) {
-    console.log('[unicom10010] hook err: ' + (e && e.message ? e.message : e));
+    console.log('[unicom10010] hook err: ' + errStr(e));
   }
   $done({});
 }
@@ -943,13 +952,13 @@ async function cronMain() {
       signinOk = sr.ok;
     } catch (e) {
       signinOk = false;
-      acctLines.push('⚠️ 每日签到异常: ' + (e && e.message ? e.message : e));
+      acctLines.push('⚠️ 每日签到异常: ' + errStr(e));
     }
 
     if (signinOk) {
-      try { await monthSignFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 月签礼异常: ' + (e && e.message ? e.message : e)); }
-      try { await dailyTasksFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 每日任务异常: ' + (e && e.message ? e.message : e)); }
-      try { await ttVillageFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 通通乡村异常: ' + (e && e.message ? e.message : e)); }
+      try { await monthSignFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 月签礼异常: ' + errStr(e)); }
+      try { await dailyTasksFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 每日任务异常: ' + errStr(e)); }
+      try { await ttVillageFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 通通乡村异常: ' + errStr(e)); }
     }
 
     blocks.push(acctLines.join('\n——\n'));
@@ -971,9 +980,9 @@ if ((typeof $request !== 'undefined' && $request) || (typeof $response !== 'unde
   hookMain();
 } else if (typeof $prefs !== 'undefined' && typeof $task !== 'undefined') {
   cronMain().catch(e => {
-    console.log('[unicom10010] fatal: ' + (e && e.stack ? e.stack : e));
+    console.log('[unicom10010] fatal: ' + (e && e.stack ? e.stack : errStr(e)));
     if (typeof $notify === 'function') {
-      $notify('中国联通 任务', '执行异常', String(e && e.message ? e.message : e));
+      $notify('中国联通 任务', '执行异常', errStr(e));
     }
     $done();
   });

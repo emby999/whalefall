@@ -9,11 +9,11 @@
  * 纯捕获与就地同步层，严格去重与防抖，同凭据静默跳过，凭据发生变化时立即通知。
  *
  * @Author: TomCatXue
- * @Version: 3.0.0 (电信全系聚合纯抓取版)
+ * @Version: 3.0.1 (电信全系聚合纯抓取版)
  * @Date: 2026-10-21
  */
 
-const SCRIPT_VERSION = "2026-12-18.r1";
+const SCRIPT_VERSION = "2026-12-30.r1";
 const $ = new Env("中国电信 · 凭据捕获");
 const NOTIFY_GAP_MS = 10 * 1000;
 
@@ -23,6 +23,14 @@ function getHeader(headers, name) {
         if (String(key).toLowerCase() === target) return headers[key];
     }
     return "";
+}
+
+function errText(e) {
+    if (!e) return "未知错误";
+    if (typeof e === "string") return e;
+    if (e.message) return String(e.message);
+    if (e.error) return typeof e.error === "string" ? e.error : errText(e.error);
+    try { return JSON.stringify(e); } catch (_) { return String(e); }
 }
 
 function safeDecode(str) {
@@ -425,7 +433,23 @@ function syncToDaidaiTelecom({ phone, sessionKey }, cb) {
 
     const doRequest = (method, path, headers, body, next) => {
         if (typeof $httpClient === "undefined" || !$httpClient) {
-            return next(new Error("无 $httpClient 环境"));
+            // Quantumult X 无 $httpClient，走 $task.fetch
+            if (typeof $task !== "undefined" && $task.fetch) {
+                const qopts = {
+                    url: host + path,
+                    method: method,
+                    headers: Object.assign({ "Content-Type": "application/json", "Accept": "application/json" }, headers || {}),
+                    timeout: 3000
+                };
+                if (body) qopts.body = typeof body === "string" ? body : JSON.stringify(body);
+                $task.fetch(qopts).then((resp) => {
+                    let json = null;
+                    try { json = typeof resp.body === "string" ? JSON.parse(resp.body) : resp.body; } catch (e) {}
+                    next(null, resp && (resp.statusCode || resp.status) || 0, json, resp && resp.body);
+                }, (err) => next(new Error(errText(err))));
+                return;
+            }
+            return next(new Error("无 $httpClient/$task 环境"));
         }
         const opts = {
             url: host + path,
@@ -461,7 +485,7 @@ function syncToDaidaiTelecom({ phone, sessionKey }, cb) {
     };
 
     fetchToken((tErr, token) => {
-        if (tErr) return safeCb({ ok: false, reason: "登录失败: " + (tErr.message || tErr) });
+        if (tErr) return safeCb({ ok: false, reason: "登录失败: " + errText(tErr) });
         const authH = { Authorization: "Bearer " + token };
 
         // 1. 优先查询 dxlin 变量
@@ -492,7 +516,7 @@ function syncToDaidaiTelecom({ phone, sessionKey }, cb) {
             const updatedVal = updateDxlinValue(targetDxlin.value, phone, sessionKey);
             if (updatedVal && updatedVal !== targetDxlin.value) {
                 doRequest("PUT", "/api/envs/" + targetDxlin.id, authH, { value: updatedVal, enabled: true }, (uErr) => {
-                    if (uErr) return safeCb({ ok: false, reason: "更新 dxlin 失败: " + uErr.message });
+                    if (uErr) return safeCb({ ok: false, reason: "更新 dxlin 失败: " + errText(uErr) });
                     safeCb({ ok: true, detail: "dxlin 第4段 SessionKey 已自动缝合更新" });
                 });
                 return;
@@ -510,7 +534,7 @@ function syncToDaidaiTelecom({ phone, sessionKey }, cb) {
                     return safeCb({ ok: true, detail: "TELECOM_DRAW_SESSION_KEY 无变化" });
                 }
                 doRequest("PUT", "/api/envs/" + targetVar.id, authH, { value: sessionKey, enabled: true }, (uErr) => {
-                    if (uErr) return safeCb({ ok: false, reason: "更新单项变量失败: " + uErr.message });
+                    if (uErr) return safeCb({ ok: false, reason: "更新单项变量失败: " + errText(uErr) });
                     safeCb({ ok: true, detail: "TELECOM_DRAW_SESSION_KEY 已更新入库" });
                 });
             } else {
@@ -520,7 +544,7 @@ function syncToDaidaiTelecom({ phone, sessionKey }, cb) {
                     group: "中国电信",
                     remarks: phone ? `MyCookieCenter (phone:${phone})` : "MyCookieCenter 自动同步"
                 }, (cErr) => {
-                    if (cErr) return safeCb({ ok: false, reason: "创建变量失败: " + cErr.message });
+                    if (cErr) return safeCb({ ok: false, reason: "创建变量失败: " + errText(cErr) });
                     safeCb({ ok: true, detail: "TELECOM_DRAW_SESSION_KEY 已新建入库" });
                 });
             }
@@ -542,6 +566,7 @@ function Env(name) {
     };
     this.msg = function (t, s, b) {
         if (typeof $notification !== "undefined") $notification.post(t, s, b);
+        else if (typeof $notify !== "undefined") $notify(t, s, b);
         console.log("[通知] " + t + " - " + s + ": " + b);
     };
     this.log = function (msg) { console.log(msg); };
