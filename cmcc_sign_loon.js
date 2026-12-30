@@ -1,5 +1,6 @@
 // 中国移动签到 Loon 版（多账号，含分身）
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次。
+// v2.3.11 QX 任务分开：argument=sign 只跑签到+周三打卡+AI豆日常（不含周末抽奖/限时秒杀），wedgrab 只周三抢券，draw 只周末抽奖。
 // v2.3.10 多账号抓参修复：jwt/h5 等无手机号的抓参按最近抓参号归属，不再滞留 _pending 串到下一个号；通知节流按账号隔离，新号首次抓参必弹。
 // QX 兼容修复 v2.3.9：兼容层改 globalThis 赋值，不再 var 声明遮蔽 QX 原生 $prefs/$notify/$task（QX 用原生，Loon 才注入 shim）。
 
@@ -2368,7 +2369,7 @@ async function cmccRunOne(opts) {
         catch (e) { sections.push("AI豆苗失败：" + cmccError(e)); }
     }
     CMCC_SECKILL_REDEEM_ENABLED = !!opts.seckill;
-    if (!opts.drawOnly) { try { sections.push("限时秒杀：" + await secRunOne()); }
+    if (!opts.drawOnly && !opts.signOnly) { try { sections.push("限时秒杀：" + await secRunOne()); }
     catch (e) { sections.push("限时秒杀失败：" + cmccError(e)); } }
     sections.forEach(function (l) { cmccLog(l); });
     cmccNotify(sections[0] || "完成", sections.slice(1).join("\n"));
@@ -2419,7 +2420,7 @@ if (typeof $request === "undefined" && typeof $response === "undefined") {
         if (__a.mode === 'sign') { __opts.games = false; }
     } else if (typeof $argument !== "undefined" && $argument) {
         var __mode = String($argument);
-        if (__mode === "sign") __opts = { wed: false, games: false, aiTasks: false, gold: false, seed: false, seckill: false };
+        if (__mode === "sign") __opts = { wed: true, games: false, aiTasks: true, gold: false, seed: true, seckill: false, signOnly: true };
         else if (__mode === "wed") __opts = { wed: true, games: false, signOnly: false };
         else if (__mode === "games") __opts = { wed: false, games: true };
         else if (__mode === "draw") __opts = { wed:false, games:true, aiTasks:false, gold:false, seed:false, seckill:false, drawOnly:true };
