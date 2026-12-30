@@ -20,7 +20,7 @@
  *   捕获层新增 base64 明文 JSON 请求体解码，抓取真实 sessionKey 与 productNo（v1.8.2）
  *
  * GitHub: https://github.com/TomCatXue/MyCookieCenter
- * 鲸湾补丁 v1.9.0（2026-12-30）：移植青龙 telecom_daily 金豆签到/任务/宠物喂食/连签累签领奖（现有 sign 抓参）；串行超时看门狗；探针版本号
+ * 鲸湾补丁 v2.0.0（2026-12-30）：BoxJS 填 dx_account=手机号#服务密码#AndroidID(可选) 自动登录跑全部（青龙 dxlin 登录链移植：0716登录→Ticket→SessionKey/Bearer/sign），含金豆转盘+天天有礼大转盘；未填账号走原抓参
  */
 
 // ==================== 环境兼容层 ====================
@@ -5644,6 +5644,7 @@ return {
 })();
 
 
+const SCRIPT_VERSION = 'v2.0.0';
 // ==================== 业务常量与配置 ====================
 const STORAGE_KEYS = {
   SESSION_KEY: 'telecom_draw_session_key',
@@ -5668,11 +5669,7 @@ const DEFAULT_CONFIG = {
 let isRunningLock = false;
 
 // ==================== 主入口调度 ====================
-if (isRequest || isResponse) {
-  handleCapture();
-} else {
-  handleCron();
-}
+setTimeout(()=>{ if (isRequest || isResponse) { handleCapture(); } else { handleCron(); } }, 0);
 
 // ==================== 1. 凭据捕获与即时自动触发 ====================
 async function handleCapture() {
@@ -5811,7 +5808,6 @@ async function handleCapture() {
 }
 
 // ==================== 2. 定时抽奖任务入口 (Cron) ====================
-const SCRIPT_VERSION = 'v1.9.0';
 async function handleCron() {
   $.log('[telecom] cron start version=' + SCRIPT_VERSION);
   let done=false; const finish=()=>{if(!done){done=true;$.done();}};
@@ -5822,12 +5818,33 @@ async function handleCron() {
 
 // ==================== 3. 抽奖总控执行引擎 ====================
 async function executeAllLotteryTasks(triggerSource = '定时调度') {
-  const sessionKey = $.read(STORAGE_KEYS.SESSION_KEY);
-  const productNo = $.read(STORAGE_KEYS.PRODUCT_NO);
+  const accounts = parseDxAccounts();
+  if (accounts.length) {
+    for (const acc of accounts) {
+      try {
+        const ctx = await dxLoginAll(acc);
+        if (!ctx) { $.notify('中国电信','登录失败','账号 '+maskPhone(acc.phone)+' 服务密码校验未通过或触发安全验证'); continue; }
+        await executeForAccount(triggerSource, ctx.sessionKey, acc.phone, ctx);
+      } catch(e){ $.log('[dx] account error '+errText(e)); $.notify('中国电信','执行异常',maskPhone(acc.phone)+' '+errText(e)); }
+      await sleep(1000);
+    }
+    return;
+  }
+  $.log('[dx] 未填 dx_account，走抓参模式（BoxJS 填手机号#服务密码可自动登录）');
+  await executeForAccount(triggerSource, $.read(STORAGE_KEYS.SESSION_KEY), $.read(STORAGE_KEYS.PRODUCT_NO), null);
+}
+async function executeForAccount(triggerSource, sessionKey, productNo, ctx) {
 
-  if (!sessionKey || !productNo) {
+  if (!productNo || (!sessionKey && !ctx)) {
     $.log(`[${triggerSource}] 未找到有效 sessionKey 或 productNo，本次跳过`);
     notifyExpiredOnce('未找到登录凭据');
+    return;
+  }
+  if (!sessionKey && ctx) {
+    const rl = [];
+    try { rl.push(await runJindouTasks(productNo, ctx)); } catch(e){ rl.push({name:'金豆签到任务',status:'异常',details:errText(e),isWinning:false}); }
+    try { rl.push(await runWelfareWheel(ctx)); } catch(e){ rl.push({name:'天天有礼大转盘',status:'异常',details:errText(e),isWinning:false}); }
+    $.notify('中国电信 · 战报', maskPhone(productNo), rl.map((r,i)=>`${i+1}. ${r.name}: ${r.status} (${r.details})`).join('\n'));
     return;
   }
 
@@ -5883,8 +5900,9 @@ async function executeAllLotteryTasks(triggerSource = '定时调度') {
   if (resClaim.isWinning) hasWinning = true;
 
   // --- 任务 4.5：金豆签到/任务/宠物（青龙 telecom_daily 移植，现有 sign 抓参） ---
-  try { reportList.push(await runJindouTasks(productNo)); } catch(e){ reportList.push({name:'金豆签到任务',status:'异常',details:errText(e),isWinning:false}); }
+  try { reportList.push(await runJindouTasks(productNo, ctx)); } catch(e){ reportList.push({name:'金豆签到任务',status:'异常',details:errText(e),isWinning:false}); }
 
+  if (ctx) { try { reportList.push(await runWelfareWheel(ctx)); } catch(e){ reportList.push({name:'天天有礼大转盘',status:'异常',details:errText(e),isWinning:false}); } }
   // --- 任务 5：权益币余额回显 ---
   const balance = await queryEquityCoinBalance(sessionKey, productNo);
   reportList.push({ name: '账户权益币余额', status: '完成', details: balance, isWinning: false });
@@ -6474,6 +6492,149 @@ async function queryEquityCoinBalance(sessionKey, productNo) {
 
 // 凭据失效单日仅提醒一次
 
+// DES/3DES 纯 JS（CBC, IV=0, PKCS7）
+const DES_IP=[58,50,42,34,26,18,10,2,60,52,44,36,28,20,12,4,62,54,46,38,30,22,14,6,64,56,48,40,32,24,16,8,57,49,41,33,25,17,9,1,59,51,43,35,27,19,11,3,61,53,45,37,29,21,13,5,63,55,47,39,31,23,15,7];
+const DES_FP=[40,8,48,16,56,24,64,32,39,7,47,15,55,23,63,31,38,6,46,14,54,22,62,30,37,5,45,13,53,21,61,29,36,4,44,12,52,20,60,28,35,3,43,11,51,19,59,27,34,2,42,10,50,18,58,26,33,1,41,9,49,17,57,25];
+const DES_E=[32,1,2,3,4,5,4,5,6,7,8,9,8,9,10,11,12,13,12,13,14,15,16,17,16,17,18,19,20,21,20,21,22,23,24,25,24,25,26,27,28,29,28,29,30,31,32,1];
+const DES_P=[16,7,20,21,29,12,28,17,1,15,23,26,5,18,31,10,2,8,24,14,32,27,3,9,19,13,30,6,22,11,4,25];
+const DES_PC1=[57,49,41,33,25,17,9,1,58,50,42,34,26,18,10,2,59,51,43,35,27,19,11,3,60,52,44,36,63,55,47,39,31,23,15,7,62,54,46,38,30,22,14,6,61,53,45,37,29,21,13,5,28,20,12,4];
+const DES_PC2=[14,17,11,24,1,5,3,28,15,6,21,10,23,19,12,4,26,8,16,7,27,20,13,2,41,52,31,37,47,55,30,40,51,45,33,48,44,49,39,56,34,53,46,42,50,36,29,32];
+const DES_SH=[1,1,2,2,2,2,2,2,1,2,2,2,2,2,2,1];
+const DES_S=[[[14,4,13,1,2,15,11,8,3,10,6,12,5,9,0,7],[0,15,7,4,14,2,13,1,10,6,12,11,9,5,3,8],[4,1,14,8,13,6,2,11,15,12,9,7,3,10,5,0],[15,12,8,2,4,9,1,7,5,11,3,14,10,0,6,13]],[[15,1,8,14,6,11,3,4,9,7,2,13,12,0,5,10],[3,13,4,7,15,2,8,14,12,0,1,10,6,9,11,5],[0,14,7,11,10,4,13,1,5,8,12,6,9,3,2,15],[13,8,10,1,3,15,4,2,11,6,7,12,0,5,14,9]],[[10,0,9,14,6,3,15,5,1,13,12,7,11,4,2,8],[13,7,0,9,3,4,6,10,2,8,5,14,12,11,15,1],[13,6,4,9,8,15,3,0,11,1,2,12,5,10,14,7],[1,10,13,0,6,9,8,7,4,15,14,3,11,5,2,12]],[[7,13,14,3,0,6,9,10,1,2,8,5,11,12,4,15],[13,8,11,5,6,15,0,3,4,7,2,12,1,10,14,9],[10,6,9,0,12,11,7,13,15,1,3,14,5,2,8,4],[3,15,0,6,10,1,13,8,9,4,5,11,12,7,2,14]],[[2,12,4,1,7,10,11,6,8,5,3,15,13,0,14,9],[14,11,2,12,4,7,13,1,5,0,15,10,3,9,8,6],[4,2,1,11,10,13,7,8,15,9,12,5,6,3,0,14],[11,8,12,7,1,14,2,13,6,15,0,9,10,4,5,3]],[[12,1,10,15,9,2,6,8,0,13,3,4,14,7,5,11],[10,15,4,2,7,12,9,5,6,1,13,14,0,11,3,8],[9,14,15,5,2,8,12,3,7,0,4,10,1,13,11,6],[4,3,2,12,9,5,15,10,11,14,1,7,6,0,8,13]],[[4,11,2,14,15,0,8,13,3,12,9,7,5,10,6,1],[13,0,11,7,4,9,1,10,14,3,5,12,2,15,8,6],[1,4,11,13,12,3,7,14,10,15,6,8,0,5,9,2],[6,11,13,8,1,4,10,7,9,5,0,15,14,2,3,12]],[[13,2,8,4,6,15,11,1,10,9,3,14,5,0,12,7],[1,15,13,8,10,3,7,4,12,5,6,11,0,14,9,2],[7,11,4,1,9,12,14,2,0,6,10,13,15,3,5,8],[2,1,14,7,4,10,8,13,15,12,9,0,3,5,6,11]]];
+function desPermute(bits,table){return table.map(i=>bits[i-1]);}
+function desSubkeys(keyBytes){let bits=[];keyBytes.forEach(b=>{for(let i=7;i>=0;i--)bits.push((b>>i)&1);});bits=desPermute(bits,DES_PC1);let c=bits.slice(0,28),d=bits.slice(28);const ks=[];for(let r=0;r<16;r++){const s=DES_SH[r];c=c.slice(s).concat(c.slice(0,s));d=d.slice(s).concat(d.slice(0,s));ks.push(desPermute(c.concat(d),DES_PC2));}return ks;}
+function desBlock(block,keyBytes,decrypt){let bits=[];block.forEach(b=>{for(let i=7;i>=0;i--)bits.push((b>>i)&1);});bits=desPermute(bits,DES_IP);let l=bits.slice(0,32),r=bits.slice(32);const ks=desSubkeys(keyBytes);if(decrypt)ks.reverse();for(let round=0;round<16;round++){const e=desPermute(r,DES_E).map((b,i)=>b^ks[round][i]);let out=[];for(let s=0;s<8;s++){const chunk=e.slice(s*6,s*6+6);const row=(chunk[0]<<1)|chunk[5];const col=(chunk[1]<<3)|(chunk[2]<<2)|(chunk[3]<<1)|chunk[4];const v=DES_S[s][row][col];for(let i=3;i>=0;i--)out.push((v>>i)&1);}out=desPermute(out,DES_P);const nr=l.map((b,i)=>b^out[i]);l=r;r=nr;}const fin=desPermute(r.concat(l),DES_FP);const bytes=[];for(let i=0;i<8;i++){let b=0;for(let j=0;j<8;j++)b=(b<<1)|fin[i*8+j];bytes.push(b);}return bytes;}
+const DES3_KEY=[0x31,0x32,0x33,0x34,0x35,0x36,0x37,0x60,0x39,0x30,0x6b,0x6f,0x69,0x75,0x79,0x68,0x67,0x74,0x66,0x72,0x64,0x65,0x77,0x73];
+function des3Cbc(dataBytes,decrypt){const k1=DES3_KEY.slice(0,8),k2=DES3_KEY.slice(8,16),k3=DES3_KEY.slice(16,24);let prev=[0,0,0,0,0,0,0,0];const out=[];for(let i=0;i<dataBytes.length;i+=8){const blk=dataBytes.slice(i,i+8);if(!decrypt){const x=blk.map((b,j)=>b^prev[j]);const enc=desBlock(desBlock(desBlock(x,k1,false),k2,true),k3,false);out.push(...enc);prev=enc;}else{const dec=desBlock(desBlock(desBlock(blk,k3,true),k2,false),k1,true);out.push(...dec.map((b,j)=>b^prev[j]));prev=blk;}}return out;}
+function des3EncryptHex(text){const bytes=[];const utf=unescape(encodeURIComponent(text));for(let i=0;i<utf.length;i++)bytes.push(utf.charCodeAt(i));const pad=8-(bytes.length%8);for(let i=0;i<pad;i++)bytes.push(pad);return des3Cbc(bytes,false).map(b=>(b<16?'0':'')+b.toString(16)).join('');}
+function des3DecryptHex(hex){const bytes=[];for(let i=0;i+1<hex.length;i+=2)bytes.push(parseInt(hex.slice(i,i+2),16));let out=des3Cbc(bytes,true);const pad=out[out.length-1];if(pad>0&&pad<=8)out=out.slice(0,out.length-pad);return decodeURIComponent(escape(String.fromCharCode(...out)));}
+
+// ==================== BoxJS 账号自动登录（青龙 dxlin 登录链移植） ====================
+const DX_LOGIN_RSA = '-----BEGIN PUBLIC KEY-----\nMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDBkLT15ThVgz6/NOl6s8GNPofdWzWbCkWnkaAm7O2LjkM1H7dMvzkiqdxU02jamGRHLX/ZNMCXHnPcW/sDhiFCBN18qFvy8g6VYb9QtroI09e176s+ZCtiv7hbin2cCTj99iUpnEloZm19lwHyo69u5UMiPMpq0/XKBO8lYhN/gwIDAQAB\n-----END PUBLIC KEY-----';
+function maskPhone(p){ return String(p||'').replace(/(\d{3})\d{4}(\d{4})/,'$1****$2'); }
+function parseDxAccounts(){
+  let raw = $.read('dx_account') || $.read('dxlin') || '';
+  if (!raw && typeof $argument === 'string' && $argument.includes('#')) raw = $argument;
+  if (!raw) return [];
+  return String(raw).split(/[\n&]+/).map(s=>s.trim()).filter(Boolean).map(line=>{
+    const p = line.split('#').map(x=>x.trim());
+    return {phone:p[0]||'', password:p[1]||'', androidId:p[2]||'', sessionKey:p[3]||''};
+  }).filter(a=>/^1[3-9]\d{9}$/.test(a.phone) && a.password);
+}
+function httpReq(method, url, headers, body){
+  const opt = {url, headers:headers||{}, body};
+  let p;
+  if ($.isQuanX) p = $task.fetch({url, method, headers:opt.headers, body}).then(r=>r&&r.body);
+  else if ($.isLoon || $.isSurge) p = new Promise((res,rej)=>{ const fn = method==='GET'?$httpClient.get:$httpClient.post; fn(opt,(e,r,b)=>e?rej(e):res(b)); });
+  else p = fetch(url,{method,headers:opt.headers,body}).then(r=>r.text());
+  return Promise.race([p, new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout 15s '+url.split('/')[2])),15000))])
+    .then(txt=>{ try{return JSON.parse(txt);}catch(e){return txt;} });
+}
+function dxEncode(s){ return String(s).split('').map(c=>String.fromCharCode(c.charCodeAt(0)+2)).join(''); }
+function dxTs(){ const d=new Date(); const p=n=>String(n).padStart(2,'0'); return ''+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds()); }
+function rdStr(n){ let s=''; const cs='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'; for(let i=0;i<n;i++) s+=cs[Math.floor(Math.random()*cs.length)]; return s; }
+async function fetchSsoTicket(phone, userId, appToken){
+  const xml = '<Request><HeaderInfos><Code>getSingle</Code><Timestamp>'+dxTs()+'</Timestamp><BroadAccount></BroadAccount><BroadToken></BroadToken><ClientType>#9.6.1#channel50#iPhone 14 Pro Max#</ClientType><ShopId>20002</ShopId><Source>110003</Source><SourcePassword>Sid98s</SourcePassword><Token>'+appToken+'</Token><UserLoginName>'+phone+'</UserLoginName></HeaderInfos><Content><Attach>test</Attach><FieldData><TargetId>'+des3EncryptHex(String(userId))+'</TargetId><Url>4a6862274835b451</Url></FieldData></Content></Request>';
+  const res = await httpReq('POST','https://appgologin.189.cn:9031/map/clientXML',{'Content-Type':'application/xml'},xml);
+  const m = String(res).match(/<Ticket>([^<]+)<\/Ticket>/);
+  if (!m) { $.log('[dx] 换Ticket失败'); return ''; }
+  try { return des3DecryptHex(m[1].trim()); } catch(e){ $.log('[dx] Ticket解密失败 '+errText(e)); return ''; }
+}
+async function dxLogin(acc){
+  const phone=acc.phone; let pwd=String(acc.password).trim();
+  if (pwd.length>6 && /^\d{6}/.test(pwd)) pwd=pwd.slice(0,6);
+  const modes = acc.androidId ? ['0716','0point'] : ['0point','0716'];
+  for (const mode of modes) {
+    const curTs=dxTs(); let body;
+    if (mode==='0716') {
+      const aid = acc.androidId || rdStr(16);
+      const cipher = CryptoKit.rsaEncrypt(DX_LOGIN_RSA, 'Xiaomi 20 8.0.0.'+aid.slice(0,12)+phone+curTs+pwd+'0$$$0.');
+      body={headerInfos:{code:'userLoginNormal',timestamp:curTs,broadAccount:'',broadToken:'',clientType:'#11.0.0#channel8#Xiaomi 20#',shopId:'20002',source:'110003',sourcePassword:'Sid98s',token:'',userLoginName:dxEncode(phone)},content:{attach:'test',fieldData:{loginType:'4',accountType:'',loginAuthCipherAsymmertric:cipher,deviceUid:'',phoneNum:dxEncode(phone),isChinatelecom:'',systemVersion:'8.0.0',androidId:dxEncode(aid),loginAuthCipher:'',authentication:dxEncode(pwd)}}};
+    } else {
+      const h=CryptoKit.md5('iPhone14_'+phone).toLowerCase();
+      const uuid=[h.slice(0,8),h.slice(8,12),'4'+h.slice(13,16),h.slice(16,20),h.slice(20,32)];
+      const cipher = CryptoKit.rsaEncrypt(DX_LOGIN_RSA, 'iPhone 14 15.4.'+uuid[0]+uuid[1]+phone+curTs+pwd.slice(0,6)+'0$$$0.');
+      body={headerInfos:{code:'userLoginNormal',timestamp:curTs,broadAccount:'',broadToken:'',clientType:'#11.3.0#channel35#Xiaomi Redmi K30 Pro#',shopId:'20002',source:'110003',sourcePassword:'Sid98s',token:'',userLoginName:dxEncode(phone)},content:{attach:'test',fieldData:{loginType:'4',accountType:'',loginAuthCipherAsymmertric:cipher,deviceUid:uuid[0]+uuid[1]+uuid[2],phoneNum:dxEncode(phone),isChinatelecom:'0',systemVersion:'12',androidId:'',loginAuthCipher:'',authentication:dxEncode(pwd)}}};
+    }
+    const res = await httpReq('POST','https://appgologin.189.cn:9031/login/client/userLoginNormal',{'content-type':'application/json','user-agent':'Mozilla/5.0 (Linux; U; Android 12; zh-cn) AppleWebKit/533.1 (KHTML, like Gecko) Version/5.0 Mobile Safari/533.1'},JSON.stringify(body));
+    const data = res && res.responseData && res.responseData.data;
+    const loginData = data && data.loginSuccessResult;
+    if (loginData) { $.log('[dx] 登录成功 '+maskPhone(phone)+' ('+mode+')'); return loginData; }
+    $.log('[dx] '+mode+' 未通过: '+((data&&data.resultMsg)||(res&&res.responseData&&res.responseData.resultDesc)||'服务密码校验未通过'));
+    await sleep(1000);
+  }
+  return null;
+}
+function hexToB64(hex){ const bytes=[]; for(let i=0;i+1<hex.length;i+=2)bytes.push(parseInt(hex.slice(i,i+2),16)); let bin=''; bytes.forEach(b=>bin+=String.fromCharCode(b)); const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'; let out=''; for(let i=0;i<bin.length;i+=3){const a=bin.charCodeAt(i),b=i+1<bin.length?bin.charCodeAt(i+1):0,c=i+2<bin.length?bin.charCodeAt(i+2):0;out+=chars[a>>2]+chars[((a&3)<<4)|(b>>4)]+(i+1<bin.length?chars[((b&15)<<2)|(c>>6)]:'=')+(i+2<bin.length?chars[c&63]:'=');} return out; }
+async function dxLoginAll(acc){
+  const loginData = await dxLogin(acc);
+  if (!loginData) return null;
+  const phone=acc.phone, userId=loginData.userId||'', appToken=loginData.token||'';
+  const ticket = await fetchSsoTicket(phone, userId, appToken);
+  if (!ticket) return null;
+  const ctx={phone,userId,appToken,ticket,sessionKey:acc.sessionKey||'',bearer:'',sign:''};
+  // 先换 SessionKey（翼支付）
+  if (!ctx.sessionKey) {
+    try {
+      const biz={ticket,fromchannelId:'XCX',fromChannelId:'XCX',channel:'XCX',appType:'94',agreeId:'20200914030100044906094048314418',frontendIp:[0,0,0,0].map(()=>Math.floor(Math.random()*256)).join('.'),traceLogId:dxTs()+String(Math.floor(Math.random()*100000)).padStart(5,'0'),xcxVersion:'2.0.26',encyType:'C005'};
+      const res=await requestC005('https://mapi-h5.bestpay.com.cn/gapi/quanyi/product/singleAuthorizedLogin',biz,phone,'','XCX');
+      const sk=res&&res.result&&res.result.sessionKey;
+      if (sk) { ctx.sessionKey=sk; $.write(sk,STORAGE_KEYS.SESSION_KEY); $.write(phone,STORAGE_KEYS.PRODUCT_NO); $.log('[dx] SessionKey换票成功'); }
+      else $.log('[dx] SessionKey换票未通过: '+((res&&(res.errorMsg||res.errorCode))||'无sessionKey'));
+    } catch(e){ $.log('[dx] SessionKey换票异常 '+errText(e)); }
+  }
+  // 统一登录 Bearer（金豆转盘）
+  try {
+    const authBody=hexToB64(CryptoKit.aesEcbHex(JSON.stringify({ticket,backUrl:'https%3A%2F%2Fwapact.189.cn%3A9001',platformCode:'P201010301',loginType:2}),'telecom_wap_2018'));
+    const ar=await httpReq('POST','https://wapact.189.cn:9001/unified/user/login',{'Content-Type':'application/json'},authBody);
+    if (ar&&ar.code===0&&ar.biz&&ar.biz.token) { ctx.bearer='Bearer '+ar.biz.token; $.log('[dx] Bearer获取成功'); }
+    else $.log('[dx] Bearer未获取，金豆转盘不可用');
+  } catch(e){ $.log('[dx] 统一登录异常 '+errText(e)); }
+  // 金豆 sign
+  try {
+    const sso=await httpReq('GET','https://wappark.189.cn/jt-sign/ssoHomLogin?ticket='+encodeURIComponent(ticket),{'user-agent':DEFAULT_CONFIG.UA});
+    if (sso&&sso.sign) { ctx.sign=sso.sign; $.log('[dx] 金豆sign获取成功'); }
+    else $.log('[dx] 金豆sign未获取');
+  } catch(e){ $.log('[dx] ssoHomLogin异常 '+errText(e)); }
+  return ctx;
+}
+function parseDrawPrize(dr){
+  const s=JSON.stringify(dr||{});
+  const m=s.match(/"prizeName"\s*:\s*"([^"]+)"/)||s.match(/"name"\s*:\s*"([^"]*金豆[^"]*)"/);
+  if (m) return m[1];
+  const msg=(dr&&(dr.msg||dr.message))||'';
+  return msg||'谢谢参与';
+}
+// 天天有礼大转盘（每天3次，20金豆/次）
+async function runWelfareWheel(ctx){
+  const base='https://wapact.189.cn:9001/yzf1';
+  const loginHeaders={'Content-Type':'application/json;charset=UTF-8','appType':'02','Origin':'https://wapact.189.cn:9001','Referer':'https://wapact.189.cn:9001/flcj1/'};
+  let info=null, ticket=ctx.ticket;
+  for (let attempt=0;attempt<2&&!info;attempt++) {
+    if (!ticket) ticket=await fetchSsoTicket(ctx.phone,ctx.userId,ctx.appToken);
+    if (!ticket) break;
+    const res=await httpReq('POST',base+'/dispatch/login',loginHeaders,JSON.stringify({appType:'02',authCode:ticket,loginType:'1'}));
+    if (res&&res.success&&res.result) info=res.result;
+    else { $.log('[dx] 奖券登录失败 '+((res&&(res.errorCode+' '+res.errorMsg))||'')); ticket=''; }
+  }
+  if (!info) return {name:'天天有礼大转盘',status:'完成',details:'未获取到奖券会话，已跳过',isWinning:false};
+  const headers=Object.assign({},loginHeaders,{'userId':String(info.userId||''),'sessionKey':String(info.sessionKey||'')});
+  const statusBody=JSON.stringify({phone:info.productNo,provinceCode:info.provinceCode,authorId:info.authorId});
+  const st=await httpReq('POST',base+'/welfare/getWheelStatusAndInfo',headers,statusBody);
+  if (!st||!st.success||!st.result) return {name:'天天有礼大转盘',status:'完成',details:'查询失败 '+((st&&(st.errorMsg||st.errorCode))||''),isWinning:false};
+  const r=st.result; const remain=parseInt(r.remainCount||0,10); const beans=parseInt(r.beanAmount||0,10); const cost=parseInt(r.amount||20,10)||20;
+  if (remain<=0) return {name:'天天有礼大转盘',status:'完成',details:'今日已抽完，余额'+beans+'金豆',isWinning:false};
+  if (beans<cost) return {name:'天天有礼大转盘',status:'完成',details:'金豆不足需'+cost+'，当前'+beans,isWinning:false};
+  const prizes=[];
+  for (let i=0;i<Math.min(remain,3);i++) {
+    if (beans-prizes.length*cost<cost) break;
+    const res=await httpReq('POST',base+'/welfare/wheelRewardSubmit',headers,JSON.stringify({phone:info.productNo,provinceCode:info.provinceCode,province:info.province||'',cityCode:info.cityCode||'',city:info.city||'',authorId:info.authorId}));
+    if (!res||!res.success||!res.result) { prizes.push('失败:'+((res&&(res.errorMsg||res.errorCode))||'')); break; }
+    prizes.push(res.result.prizeName||'奖品'); await sleep(1500);
+  }
+  return {name:'天天有礼大转盘',status:'完成',details:'抽'+prizes.length+'次:'+prizes.join('；'),isWinning:prizes.length>0};
+}
+
 // ==================== 金豆签到/任务/宠物（TomCatXue telecom_daily 移植） ====================
 const JINDOU_DATA_RSA = '-----BEGIN PUBLIC KEY-----\nMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC+ugG5A8cZ3FqUKDwM57GM4io6JGcStivT8UdGt67PEOihLZTw3P7371+N47PrmsCpnTRzbTgcupKtUv8ImZalYk65dU8rjC/ridwhw9ffW2LBwvkEnDkkKKRi2liWIItDftJVBiWOh17o6gfbPoNrWORcAdcbpk2L+udld5kZNwIDAQAB\n-----END PUBLIC KEY-----';
 function httpPostTimeout(opt, ms) {
@@ -6486,10 +6647,10 @@ async function jtPost(path, bodyObj, sign, cookie) {
   try{return JSON.parse(txt);}catch(e){return {raw:String(txt).slice(0,200)};}
 }
 function rsaPara(obj){ return CryptoKit.rsaHexChunked(JINDOU_DATA_RSA, JSON.stringify(obj)); }
-async function runJindouTasks(phone) {
+async function runJindouTasks(phone, ctx) {
   let auth={}; try{auth=JSON.parse($.read('telecom_rights_auth')||'{}');}catch(e){}
-  const sign=auth.sign||''; const cookie=auth.cookie||'';
-  if(!sign) return {name:'金豆签到任务',status:'完成',details:'未抓到 sign，打开电信 App 金豆页抓参',isWinning:false};
+  const sign=(ctx&&ctx.sign)||auth.sign||''; const cookie=auth.cookie||'';
+  if(!sign) return {name:'金豆签到任务',status:'完成',details:'未抓到 sign，BoxJS 填 dx_account 或打开电信 App 金豆页抓参',isWinning:false};
   const lines=[];
   // 签到
   const sr=await jtPost('webSign/sign',{encode:CryptoKit.aesEcbHex(JSON.stringify({phone:phone,date:Date.now()}),'34d7cb0bcdf07523')},sign,cookie);
@@ -6527,6 +6688,24 @@ async function runJindouTasks(phone) {
     }catch(e){break;}
   }
   lines.push('宠物喂食'+feed+'次');
+  // 金豆转盘（统一登录 Bearer）
+  if (ctx && ctx.bearer) {
+    try {
+      const tab = await httpReq('GET','https://wapact.189.cn:9001/gateway/golden/api/queryTurnTable?userType=1&_='+Date.now(),{'Authorization':ctx.bearer});
+      const actId = tab && tab.biz && tab.biz.wzTurntable && tab.biz.wzTurntable.code;
+      if (actId) {
+        const chk = await httpReq('GET','https://wapact.189.cn:9001/gateway/standQuery/detail/check?activityId='+actId,{'Authorization':ctx.bearer});
+        const info = (chk && chk.biz && chk.biz.resultInfo) || {};
+        let remain = Math.max(0,(info.userMaximum||0)-(info.userCount||0));
+        const prizes=[];
+        for (let i=0;i<Math.min(remain,10);i++) {
+          const dr = await httpReq('POST','https://wapact.189.cn:9001/gateway/golden/api/lottery',{'Authorization':ctx.bearer,'content-type':'application/json'},JSON.stringify({activityId:actId}));
+          prizes.push(parseDrawPrize(dr)); await sleep(1500);
+        }
+        lines.push(prizes.length ? '金豆转盘抽'+prizes.length+'次:'+prizes.join('；') : '金豆转盘今日次数已用尽');
+      } else lines.push('金豆转盘今日无可用转盘');
+    } catch(e){ lines.push('金豆转盘异常:'+errText(e)); }
+  }
   // 今日金豆流水
   try{
     const ci=await jtPost('webSign/getCoinInfo',{para:rsaPara({phone:phone,pageSize:20})},sign,cookie);
