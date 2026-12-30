@@ -166,10 +166,10 @@ var PLUGINS = [
     "icon": "",
     "color": "linear-gradient(150deg,#2f8fd0,#1c6fb8)",
     "schedule": "每天 08:05",
-    "version": "v2.3.0",
-    "updated": "2026-12-25",
+    "version": "v2.3.12",
+    "updated": "2026-12-30",
     "category": "签到",
-    "desc": "中国移动 App 签到有礼自动签到：每天 08:05 签到并领取累计任务奖励，CK 失效自动刷新，风控静默期自动等待。Loon 版支持多账号（按手机号分账号抓参、依次签到），QX 版为单账号。含周三充值日打卡、周末拓展活动（周六游戏中心/追剧领福利/玩游戏抽话费）、AI豆任务、AI豆苗养成记；AI豆兑换话费券与限时秒杀默认关（关时只查余额/活动，豆够了自己开兑换）。插件内有独立开关，每个号只发一条汇总通知。基于 ZenmoFeiShi/Qx 适配，活动移植自 mli84。",
+    "desc": "中国移动 App 签到有礼自动签到：每天 08:05 签到并领取累计任务奖励，CK 失效自动刷新，风控静默期自动等待。Loon 与 QX 均支持多账号（按手机号分账号抓参、依次签到）。含周三充值日打卡、周末拓展活动（周六游戏中心/追剧领福利/玩游戏抽话费）、AI豆任务、AI豆苗养成记；AI豆兑换话费券与限时秒杀默认关（关时只查余额/活动，豆够了自己开兑换）。插件内有独立开关，每个号只发一条汇总通知。基于 ZenmoFeiShi/Qx 适配，活动移植自 mli84。",
     "steps": [
       "一键导入（需已安装并信任 MitM 证书）",
       "依次登录每个中国移动账号，打开中国移动 App → 我的 → 签到有礼，进入签到页一次完成抓参",
@@ -184,7 +184,7 @@ var PLUGINS = [
     "qx": {
       "url": "https://raw.githubusercontent.com/emby999/whalefall/main/docs/qx/cmcc-sign.snippet",
       "note": "鲸落版，多账号全活动",
-      "task": "5 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.11, tag=中国移动签到, argument=sign, enabled=true\n58 7 * * 3 https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.11, tag=中国移动周三抢券, argument=wedgrab, enabled=true\n5 12 * * 6 https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.11, tag=中国移动周六抽奖, argument=draw, enabled=true\n5 9 * * 0 https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.11, tag=中国移动周日抽奖, argument=draw, enabled=true"
+      "task": "5 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.12, tag=中国移动签到, argument=sign, enabled=true\n58 7 * * 3 https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.12, tag=中国移动周三抢券, argument=wedgrab, enabled=true\n5 12 * * 6 https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.12, tag=中国移动周六抽奖, argument=draw, enabled=true\n5 9 * * 0 https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.12, tag=中国移动周日抽奖, argument=draw, enabled=true"
     }
   },
   {
@@ -248,10 +248,10 @@ var PLUGINS = [
     "icon": "",
     "color": "linear-gradient(150deg,#e02e24,#c81e1e)",
     "schedule": "每天 08:18",
-    "version": "v1.0.0",
-    "updated": "2026-12-24",
+    "version": "v1.0.3",
+    "updated": "2026-12-30",
     "category": "签到",
-    "desc": "拼多多每日自动打卡：进入百亿补贴会员打卡页一次自动获取或刷新 CK，之后每天 08:18 自动打卡。基于 ZenmoFeiShi/Qx 的 pdddk.js v1.2.0 适配。",
+    "desc": "拼多多每日自动打卡：进入百亿补贴会员打卡页一次自动获取或刷新 CK，之后每天 08:18 自动打卡。基于 ZenmoFeiShi/Qx 的 pdddk.js v1.2.3 适配。",
     "steps": [
       "一键导入（需已安装并信任 MitM 证书）",
       "打开拼多多，进入百亿补贴会员打卡页一次完成抓参",
@@ -266,7 +266,7 @@ var PLUGINS = [
     "qx": {
       "url": "https://raw.githubusercontent.com/emby999/whalefall/main/docs/qx/pdddk.snippet",
       "note": "脚本来自原作者",
-      "task": "18 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/pdddk.js?v=1.2.2, tag=拼多多打卡, enabled=true"
+      "task": "18 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/pdddk.js?v=1.2.3, tag=拼多多打卡, enabled=true"
     }
   },
   {
@@ -276,8 +276,8 @@ var PLUGINS = [
     "icon": "",
     "color": "linear-gradient(150deg,#e02e24,#e02e24)",
     "schedule": "30 7,12,19 * * *",
-    "version": "v1.0.0",
-    "updated": "2026-12-25",
+    "version": "v1.0.8",
+    "updated": "2026-12-30",
     "category": "签到",
     "desc": "多多果园三餐领水、滴水壶、达标任务、好友偷水、自动浇水。原作者 xiaotaiye88。",
     "steps": [
@@ -293,7 +293,7 @@ var PLUGINS = [
     },
     "qx": {
       "url": "https://raw.githubusercontent.com/emby999/whalefall/main/docs/qx/pdd-manor.snippet",
-      "task": "30 7,12,19 * * * https://raw.githubusercontent.com/emby999/whalefall/main/pdd_manor.js?v=1.0.7, tag=多多果园, enabled=true\n5 * * * * https://raw.githubusercontent.com/emby999/whalefall/main/pdd_manor.js?v=1.0.7, tag=多多果园水滴瓶, argument=bottle, enabled=true"
+      "task": "30 7,12,19 * * * https://raw.githubusercontent.com/emby999/whalefall/main/pdd_manor.js?v=1.0.8, tag=多多果园, enabled=true\n5 * * * * https://raw.githubusercontent.com/emby999/whalefall/main/pdd_manor.js?v=1.0.8, tag=多多果园水滴瓶, argument=bottle, enabled=true"
     }
   },
   {
@@ -359,8 +359,8 @@ var PLUGINS = [
     "icon": "",
     "color": "linear-gradient(150deg,#7b5cd6,#5a3ec8)",
     "schedule": "每天 08:25 / 08:55",
-    "version": "v1.0.2",
-    "updated": "2026-12-30",
+    "version": "v1.0.0",
+    "updated": "2026-12-24",
     "category": "签到",
     "desc": "PingMe 与 WeTalk 每日签到 + 5 次视频奖励，自动获取 CK。两 App 逻辑相同，Loon 版合并在一个插件里：PingMe 每天 08:25、WeTalk 每天 08:55。QX 版为两个独立重写。基于 ZenmoFeiShi/Qx 的 pingme.js / wetalk.js v1.0.1 适配。",
     "steps": [
@@ -377,7 +377,7 @@ var PLUGINS = [
     "qx": {
       "url": "https://raw.githubusercontent.com/emby999/whalefall/main/docs/qx/pingme.snippet",
       "note": "PingMe 重写；WeTalk 重写见仓库 docs/qx/wetalk.snippet",
-      "task": "25 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/pingme.js?v=1.0.2, tag=PingMe签到与5次视频, enabled=true\n55 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.2, tag=WeTalk签到与5次视频, enabled=true"
+      "task": "25 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/pingme.js?v=1.0.1, tag=PingMe签到与5次视频, enabled=true\n55 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.1, tag=WeTalk签到与5次视频, enabled=true"
     }
   },
   {
@@ -387,8 +387,8 @@ var PLUGINS = [
     "icon": "",
     "color": "linear-gradient(150deg,#2f8fd0,#1c6fb8)",
     "schedule": "去广告净化",
-    "version": "v1.0.1",
-    "updated": "2026-12-30",
+    "version": "v1.0.0",
+    "updated": "2026-12-24",
     "category": "去广告",
     "desc": "中国移动 App 净化：去除开屏广告、首页弹窗与悬浮广告、推荐区块，精简底部导航与我的页，清除红点角标、推送、Toast 与搜索热词。基于 ZenmoFeiShi/Qx 的 cmcc-ad-clean v1.0.0 适配。",
     "steps": [
@@ -413,8 +413,8 @@ var PLUGINS = [
     "icon": "",
     "color": "linear-gradient(150deg,#e02e24,#c81e1e)",
     "schedule": "去广告净化",
-    "version": "v1.1.1",
-    "updated": "2026-12-30",
+    "version": "v1.0.0",
+    "updated": "2026-12-24",
     "category": "去广告",
     "desc": "拼多多净化：底栏精简为首页 / 聊天 / 我的，净化弹窗与推荐，拦截广告域名。基于 ZenmoFeiShi/Qx 的 Pinduoduo 适配（适配拼多多 8.29.0）。",
     "steps": [
@@ -439,8 +439,8 @@ var PLUGINS = [
     "icon": "",
     "color": "linear-gradient(150deg,#00c2a8,#009e8a)",
     "schedule": "常驻",
-    "version": "v1.0.1",
-    "updated": "2026-12-30",
+    "version": "v1.0.0",
+    "updated": "2026-12-25",
     "category": "去广告",
     "desc": "汽水音乐开屏/弹窗/播放器推广/视频流/会员弹窗净化，Jard1n + 可莉 + sooyaabo + 奶思四家合并版。",
     "steps": [
@@ -465,10 +465,10 @@ var PLUGINS = [
     "icon": "",
     "color": "linear-gradient(150deg,#ff0000,#ff0000)",
     "schedule": "去广告净化",
-    "version": "v1.0.0",
-    "updated": "2026-12-24",
+    "version": "v1.0.1",
+    "updated": "2026-12-30",
     "category": "去广告",
-    "desc": "去广告、自动最高画质、Shorts 与首页推荐过滤、原生简体字幕与独立翻译。基于 ZenmoFeiShi/Qx 适配，Loon 版运行时拉取上游最新版。",
+    "desc": "去广告、自动最高画质、Shorts 与首页推荐过滤、原生简体字幕与独立翻译。基于 ZenmoFeiShi/Qx 适配，脚本鲸落托管。",
     "steps": [
       "一键导入（需已安装并信任 MitM 证书）",
       "重启对应 App 即可生效"
@@ -491,15 +491,15 @@ var PLUGINS = [
     "icon": "",
     "color": "linear-gradient(150deg,#07c160,#07c160)",
     "schedule": "去广告净化",
-    "version": "v1.0.0",
-    "updated": "2026-12-24",
+    "version": "v1.0.1",
+    "updated": "2026-12-30",
     "category": "去广告",
-    "desc": "小桔充电、云快充、美团小程序等页面净化。基于 ZenmoFeiShi/Qx 适配，Loon 版运行时拉取上游最新版。",
+    "desc": "小桔充电、云快充、同程旅行、美团小程序等页面净化。基于 ZenmoFeiShi/Qx 适配，脚本鲸落托管。",
     "steps": [
       "一键导入（需已安装并信任 MitM 证书）",
       "重启对应 App 即可生效"
     ],
-    "mitm": "energy.xiaojukeji.com, gw3.ykccn.com, wx.17u.cn, web.meituan.com, npay.meituan.com, mapi.dianping.com, a1d5b283e-wx621112590b635086.sh.wxgateway.com, apimobile.meituan.com",
+    "mitm": "energy.xiaojukeji.com, gw3.ykccn.com, wx.17u.cn, web.meituan.com, npay.meituan.com, mapi.dianping.com, a1d5b283e-wx621112590b635086.sh.wxgateway.com",
     "source": "https://github.com/ZenmoFeiShi/Qx",
     "loon": {
       "url": "https://raw.githubusercontent.com/emby999/whalefall/main/Zen-wxpure.plugin",
@@ -513,6 +513,7 @@ var PLUGINS = [
 ];
 var CATEGORIES = ["全部", "去广告", "会员", "签到", "工具"];
 var CHANGELOG = [
+  "2026-12-30 审计修复：YouTube Loon 二进制 body、净化通知刷屏、微信净化 reject-dict、拼多多打卡 token 轮换与果园交叉抓参、中国移动 Loon 签到行误跑秒杀段",
   "2026-12-30 审计修复：联通 v1.0.1、电信 QX 兼容 v1.8.3/抓参 v3.0.1、京东 v1.0.1、QQ音乐 Loon 版本对齐 v2.3.1",
   "2026-12-28 新增 抖音极速版抓参（判断签到/宝箱接口能否脚本化）",
   "2026-12-25 面板精简：只留常用 11 条",
