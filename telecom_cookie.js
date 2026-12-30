@@ -13,7 +13,7 @@
  * @Date: 2026-10-21
  */
 
-const SCRIPT_VERSION = "v3.2.0";
+const SCRIPT_VERSION = "v3.3.0";
 const $ = new Env("中国电信 · 凭据捕获");
 const NOTIFY_GAP_MS = 10 * 1000;
 
@@ -131,12 +131,41 @@ const STORAGE_KEYS = {
         return;
     }
 
+    // 5. 【通用】其他 189.cn 域名：补手机号/sessionKey 捕获
+    if (/\.189\.cn/i.test(url)) {
+        captureGeneric(url, headers, body);
+        finish();
+        return;
+    }
+
     finish();
 })();
 
 // -----------------------------------------------------------------------------
 // 5G会员处理逻辑
 // -----------------------------------------------------------------------------
+
+// 从 URL/头/体里找手机号与 sessionKey（任意电信域名通用，补 sessionKey/手机号捕获）
+function captureGeneric(url, headers, body) {
+    let found = [];
+    const skH = getHeader(headers, "sessionkey");
+    if (skH && /^[0-9a-fA-F]{32}$/.test(skH) && $.getdata(STORAGE_KEYS.SESSION_KEY) !== skH) { $.setdata(skH, STORAGE_KEYS.SESSION_KEY); found.push("sessionKey(头)"); }
+    const skU = getQueryParam(url, "sessionKey") || getQueryParam(url, "sessionkey");
+    if (skU && /^[0-9a-fA-F]{32}$/.test(skU) && $.getdata(STORAGE_KEYS.SESSION_KEY) !== skU) { $.setdata(skU, STORAGE_KEYS.SESSION_KEY); found.push("sessionKey(URL)"); }
+    let phone = "";
+    const pm = String(url || "").match(/(?:phone|productNo|phoneNo|mobile|tel)=?(1[3-9]\d{9})/i);
+    if (pm) phone = pm[1];
+    if (!phone && body && body.length < 20000) {
+        const bm = String(body).match(/"(?:phone|productNo|phoneNo|mobile|tel|accNbr|phoneNumber)"\s*:\s*"?(1[3-9]\d{9})/) || String(body).match(/(?:phone|productNo|phoneNo|mobile)=(1[3-9]\d{9})/);
+        if (bm) phone = bm[1];
+        const sm = String(body).match(/"sessionKey"\s*:\s*"([0-9a-fA-F]{32})"/i);
+        if (sm && $.getdata(STORAGE_KEYS.SESSION_KEY) !== sm[1]) { $.setdata(sm[1], STORAGE_KEYS.SESSION_KEY); found.push("sessionKey(体)"); }
+    }
+    if (phone && $.getdata(STORAGE_KEYS.PRODUCT_NO) !== phone) { $.setdata(phone, STORAGE_KEYS.PRODUCT_NO); found.push("手机号"); }
+    if (found.length) $.log("[probe] 通用捕获 " + found.join(",") + " 手机号=" + (phone ? phone.replace(/(\d{3})\d{4}(\d{4})/, "$1****$2") : "无"));
+    return phone;
+}
+
 function handleBestpay(url, headers, body, onFinish) {
     let capturedSessionKey = getQueryParam(url, "sessionKey") || getQueryParam(url, "sessionkey");
     let capturedProductNo = getQueryParam(url, "productNo") || getQueryParam(url, "phoneNo");
@@ -239,6 +268,7 @@ function handleBestpay(url, headers, body, onFinish) {
 // 等级权益处理逻辑
 // -----------------------------------------------------------------------------
 function handleRightsRequest(url, headers, body) {
+    const capPhone = captureGeneric(url, headers, body);
     let raw = $.getdata(STORAGE_KEYS.RIGHTS_AUTH);
     let existing = {};
     try { existing = JSON.parse(raw || "{}"); } catch (e) {}
@@ -247,11 +277,13 @@ function handleRightsRequest(url, headers, body) {
     let cookie = getHeader(headers, "cookie");
 
     const isDebounced = existing.sign && sign === existing.sign && (Date.now() - (existing.updateTime || 0) < 3 * 60 * 1000);
+    if (capPhone && existing.phone !== capPhone) { existing.phone = capPhone; existing.updateTime = Date.now(); $.setdata(JSON.stringify(existing), STORAGE_KEYS.RIGHTS_AUTH); }
     if (isDebounced) return;
 
     let updated = false;
     if (sign && existing.sign !== sign) { existing.sign = sign; updated = true; }
     if (cookie && cookie.length > 30 && existing.cookie !== cookie) { existing.cookie = cookie; updated = true; }
+    if (capPhone && existing.phone !== capPhone) { existing.phone = capPhone; updated = true; }
     if (url) {
         let m = url.match(/[?&]accId=([0-9a-zA-Z_-]+)/i);
         if (m && existing.accId !== m[1]) { existing.accId = m[1]; updated = true; }
@@ -268,6 +300,7 @@ function handleRightsRequest(url, headers, body) {
 }
 
 function handleRightsResponse(url, headers, body) {
+    captureGeneric(url, headers, body);
     if (!body) return;
     let raw = $.getdata(STORAGE_KEYS.RIGHTS_AUTH);
     let existing = {};
@@ -303,6 +336,7 @@ function handleRightsResponse(url, headers, body) {
 // 转盘处理逻辑（金豆转盘 Bearer / 天天有礼大转盘会话）
 // -----------------------------------------------------------------------------
 function handleWheel(url, headers, body, isResp) {
+    captureGeneric(url, headers, body);
     let updated = [];
     // 请求头 Authorization: Bearer xxx（金豆转盘 gateway 请求）
     const auth = getHeader(headers, "authorization");
