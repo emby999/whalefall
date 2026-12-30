@@ -1,0 +1,37 @@
+{
+  "id": "emby999.whalefall",
+  "name": "鲸落脚本库",
+  "author": "emby999",
+  "icon": "https://raw.githubusercontent.com/emby999/whalefall/main/icons/telecom.png",
+  "repo": "https://github.com/emby999/whalefall",
+  "apps": [
+    {
+      "id": "telecom",
+      "name": "中国电信",
+      "author": "emby999",
+      "repo": "https://github.com/emby999/whalefall",
+      "icons": [
+        "https://raw.githubusercontent.com/emby999/whalefall/main/icons/telecom.png",
+        "https://raw.githubusercontent.com/emby999/whalefall/main/icons/telecom.png"
+      ],
+      "keys": [
+        "dx_account"
+      ],
+      "settings": [
+        {
+          "id": "dx_account",
+          "name": "电信账号",
+          "val": "",
+          "type": "textarea",
+          "desc": "手机号#服务密码#AndroidID(可选)#SessionKey(可选)，多账号换行分隔。填好后定时任务自动登录跑签到/金豆/转盘/权益，不用抓包。"
+        }
+      ],
+      "scripts": [
+        {
+          "name": "电信会员抽奖",
+          "script": "https://raw.githubusercontent.com/emby999/whalefall/main/telecom_draw.js?v=2.0.0"
+        }
+      ]
+    }
+  ]
+}
