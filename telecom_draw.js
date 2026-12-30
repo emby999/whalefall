@@ -20,7 +20,7 @@
  *   捕获层新增 base64 明文 JSON 请求体解码，抓取真实 sessionKey 与 productNo（v1.8.2）
  *
  * GitHub: https://github.com/TomCatXue/MyCookieCenter
- * 鲸湾补丁 v1.8.3（2026-12-30）：Env 补 Quantumult X 分支（$prefs/$notify/$task.fetch，原 QX 下读不到凭据且请求永不返回）；异常展开打印
+ * 鲸湾补丁 v1.9.0（2026-12-30）：移植青龙 telecom_daily 金豆签到/任务/宠物喂食/连签累签领奖（现有 sign 抓参）；串行超时看门狗；探针版本号
  */
 
 // ==================== 环境兼容层 ====================
@@ -5617,10 +5617,28 @@ Object.defineProperty(exports, '__esModule', { value: true });
     GibberishAES.size(128);
     return GibberishAES.aesEncrypt(text, key).replace(/\n/g, '');
   }
+  function aesEcbHex(text, key) {
+    GibberishAES.size(128);
+    var b64 = GibberishAES.rawEncrypt(GibberishAES.s2a(text), GibberishAES.expandKey(GibberishAES.s2a(key)));
+    var bytes = GibberishAES.Base64.decode(b64.replace(/\n/g,''));
+    return bytes.map(function(b){return (b<16?'0':'')+b.toString(16);}).join('');
+  }
+  function rsaHexChunked(publicKey, text) {
+    var out='';
+    for (var i=0;i<text.length;i+=32) {
+      var enc = rsaEncrypt(publicKey, text.slice(i,i+32));
+      if (!enc) return '';
+      var bytes = GibberishAES.Base64.decode(enc.replace(/\n/g,''));
+      out += bytes.map(function(b){return (b<16?'0':'')+b.toString(16);}).join('');
+    }
+    return out;
+  }
 return {
     generateMixed,
     rsaEncrypt,
     aes128CbcEncrypt,
+    aesEcbHex,
+    rsaHexChunked,
     md5
   };
 })();
@@ -5793,10 +5811,13 @@ async function handleCapture() {
 }
 
 // ==================== 2. 定时抽奖任务入口 (Cron) ====================
+const SCRIPT_VERSION = 'v1.9.0';
 async function handleCron() {
-  $.log('========== [中国电信·周三会员日与幸运抽奖] 定时任务启动 ==========');
-  await executeAllLotteryTasks('定时调度');
-  $.done();
+  $.log('[telecom] cron start version=' + SCRIPT_VERSION);
+  let done=false; const finish=()=>{if(!done){done=true;$.done();}};
+  const watchdog=setTimeout(()=>{$.log('[telecom] watchdog timeout');finish();},150000);
+  try { await executeAllLotteryTasks('定时调度'); } catch(e){ $.log('[telecom] cron error '+errText(e)); }
+  clearTimeout(watchdog); finish();
 }
 
 // ==================== 3. 抽奖总控执行引擎 ====================
@@ -5860,6 +5881,9 @@ async function executeAllLotteryTasks(triggerSource = '定时调度') {
   const resClaim = await runAutoClaimEquity(sessionKey, productNo);
   reportList.push(resClaim);
   if (resClaim.isWinning) hasWinning = true;
+
+  // --- 任务 4.5：金豆签到/任务/宠物（青龙 telecom_daily 移植，现有 sign 抓参） ---
+  try { reportList.push(await runJindouTasks(productNo)); } catch(e){ reportList.push({name:'金豆签到任务',status:'异常',details:errText(e),isWinning:false}); }
 
   // --- 任务 5：权益币余额回显 ---
   const balance = await queryEquityCoinBalance(sessionKey, productNo);
@@ -6449,6 +6473,70 @@ async function queryEquityCoinBalance(sessionKey, productNo) {
 
 
 // 凭据失效单日仅提醒一次
+
+// ==================== 金豆签到/任务/宠物（TomCatXue telecom_daily 移植） ====================
+const JINDOU_DATA_RSA = '-----BEGIN PUBLIC KEY-----\nMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC+ugG5A8cZ3FqUKDwM57GM4io6JGcStivT8UdGt67PEOihLZTw3P7371+N47PrmsCpnTRzbTgcupKtUv8ImZalYk65dU8rjC/ridwhw9ffW2LBwvkEnDkkKKRi2liWIItDftJVBiWOh17o6gfbPoNrWORcAdcbpk2L+udld5kZNwIDAQAB\n-----END PUBLIC KEY-----';
+function httpPostTimeout(opt, ms) {
+  return Promise.race([$.httpPost(opt), new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout '+ms+'ms')), ms||12000))]);
+}
+async function jtPost(path, bodyObj, sign, cookie) {
+  const headers={'content-type':'application/json','sign':sign,'user-agent':DEFAULT_CONFIG.UA};
+  if(cookie) headers.cookie=cookie;
+  const txt=await httpPostTimeout({url:'https://wappark.189.cn/jt-sign/'+path,headers,body:JSON.stringify(bodyObj)},12000);
+  try{return JSON.parse(txt);}catch(e){return {raw:String(txt).slice(0,200)};}
+}
+function rsaPara(obj){ return CryptoKit.rsaHexChunked(JINDOU_DATA_RSA, JSON.stringify(obj)); }
+async function runJindouTasks(phone) {
+  let auth={}; try{auth=JSON.parse($.read('telecom_rights_auth')||'{}');}catch(e){}
+  const sign=auth.sign||''; const cookie=auth.cookie||'';
+  if(!sign) return {name:'金豆签到任务',status:'完成',details:'未抓到 sign，打开电信 App 金豆页抓参',isWinning:false};
+  const lines=[];
+  // 签到
+  const sr=await jtPost('webSign/sign',{encode:CryptoKit.aesEcbHex(JSON.stringify({phone:phone,date:Date.now()}),'34d7cb0bcdf07523')},sign,cookie);
+  lines.push('签到:'+((sr&&sr.data&&(sr.data.coin||sr.data.goldCoin||sr.data.prizeName))||(sr&&sr.msg)||(sr&&sr.code==='0'?'成功':'已签/完成')));
+  // 连签/累签
+  for (const [path,key,days,label] of [['api/home/userStatusInfo','signDay',['7'],'连签'],['webSign/continueSignDays','continueSignDays',['15','28'],'累签']]) {
+    try{
+      const r=await jtPost(path,{para:rsaPara({phone:phone})},sign,cookie);
+      const d=String((r&&r.data&&r.data[key])||(r&&r[key])||0); lines.push(label+d+'天');
+      if(days.includes(d)) await jtPost('webSign/exchangePrize',{para:rsaPara({phone:phone,type:d})},sign,cookie);
+    }catch(e){}
+    await sleep(500);
+  }
+  // 任务列表（翻牌/浏览等 contentOne=18）
+  let done=0;
+  try{
+    const tr=await jtPost('webSign/homepage',{para:rsaPara({phone:phone,shopId:'20001',type:'hg_qd_zrwzjd'})},sign,cookie);
+    const items=(tr&&tr.data&&tr.data.biz&&tr.data.biz.adItems)||[];
+    for(const t of items.slice(0,20)){
+      if((t.taskState==='0'||t.taskState==='1')&&String(t.contentOne)==='18'&&t.taskId){
+        await jtPost('webSign/polymerize',{para:rsaPara({phone:phone,jobId:t.taskId})},sign,cookie);
+        done++; await sleep(800);
+      }
+    }
+  }catch(e){ lines.push('任务异常:'+errText(e)); }
+  lines.push('任务完成'+done+'项');
+  // 宠物喂食
+  let feed=0;
+  for(let i=0;i<10;i++){
+    try{
+      const fr=await jtPost('paradise/food',{para:rsaPara({phone:phone})},sign,cookie);
+      const msg=(fr&&fr.resoultMsg)||'';
+      if(msg.includes('最大')||msg.includes('已达')||!msg) break;
+      feed++; await sleep(600);
+    }catch(e){break;}
+  }
+  lines.push('宠物喂食'+feed+'次');
+  // 今日金豆流水
+  try{
+    const ci=await jtPost('webSign/getCoinInfo',{para:rsaPara({phone:phone,pageSize:20})},sign,cookie);
+    const today=getTodayDateStr(); const arr=(ci&&ci.results&&ci.results[today])||[];
+    let delta=0; for(const x of arr){ const a=parseInt(x.amount||0,10); if(!isNaN(a)) delta+= (x.type===2?-a:a); }
+    if(arr.length) lines.push('今日金豆'+(delta>=0?'+':'')+delta);
+  }catch(e){}
+  return {name:'金豆签到任务',status:'完成',details:lines.join(' | '),isWinning:false};
+}
+
 function notifyExpiredOnce(reason = '登录验证失败') {
   const todayStr = getTodayDateStr();
   const lastExpiredDate = $.read(STORAGE_KEYS.LAST_EXPIRED_NOTIFIED_DATE) || '';
