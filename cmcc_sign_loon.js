@@ -1,5 +1,6 @@
 // 中国移动签到 Loon 版（多账号，含分身）
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次。
+// v2.3.10 多账号抓参修复：jwt/h5 等无手机号的抓参按最近抓参号归属，不再滞留 _pending 串到下一个号；通知节流按账号隔离，新号首次抓参必弹。
 // QX 兼容修复 v2.3.9：兼容层改 globalThis 赋值，不再 var 声明遮蔽 QX 原生 $prefs/$notify/$task（QX 用原生，Loon 才注入 shim）。
 
 if (typeof $prefs === "undefined" && typeof $persistentStore !== "undefined") {
@@ -269,10 +270,10 @@ function cmccNotify(subtitle, body) {
     try { $notify("中国移动签到", sub, body || ""); } catch (e) {}
 }
 
-function cmccCaptureNotify(detail) {
+function cmccCaptureNotify(detail, force) {
     var st = cmccLoad();
     var now = Date.now();
-    if (st.ckNotifyAt && now - Number(st.ckNotifyAt) < 120000) return;
+    if (!force && st.ckNotifyAt && now - Number(st.ckNotifyAt) < 120000) return;
     st.ckNotifyAt = now;
     cmccSave(st);
     cmccNotify("CK 已获取", detail || "之后会自动签到，也可先手动运行任务「中国移动签到」");
@@ -370,22 +371,50 @@ function cmccSave(state) {
     if (CMCC_NO_SAVE) return;
     var all = cmccAll();
     var phone = cmccStatePhone(state);
+    var captureMode = !CMCC_CUR;
     var key = phone || CMCC_CUR || "_pending";
-    if (phone && all._pending && key !== "_pending") {
-        state = Object.assign({}, all._pending, state);
-        delete all._pending;
+    var now = Date.now();
+    if (!phone && captureMode) {
+        // jwt/h5 等抓参本身不带手机号：归到最近一次带号抓参的账号（冷启动顺序 autoLogin/appTokenLogin 在前），
+        // 不再滞留 _pending 被下一个号合并串号；超过 10 分钟才进 _pending 等带号事件认领。
+        var last = all._lastCapture;
+        if (last && last.phone && all[last.phone] && now - Number(last.at || 0) < 600000) {
+            key = last.phone;
+            delete all._pending;
+            state = Object.assign({}, state);
+            delete state.ckNotifyAt;
+        } else {
+            state = Object.assign({}, state, { _pendingAt: now });
+        }
+    }
+    if (phone && key !== "_pending") {
+        if (all._pending) {
+            var pend = all._pending;
+            // 只合并 10 分钟内的 pending（同一次抓参先到 h5 后到手机号），旧 pending 直接丢弃防串号；
+            // 且不继承 ckNotifyAt，避免上一个号的通知节流吞掉新号的抓参通知。
+            if (pend._pendingAt && now - Number(pend._pendingAt) < 600000) {
+                var p2 = Object.assign({}, pend);
+                delete p2.ckNotifyAt;
+                delete p2._pendingAt;
+                state = Object.assign({}, p2, state);
+            }
+            delete all._pending;
+        }
+        if (captureMode) all._lastCapture = { phone: phone, at: now };
     }
     var prev = all[key] || {};
     var merged = Object.assign({}, prev, state);
     if (prev.base && state.base) merged.base = Object.assign({}, prev.base, state.base);
+    delete merged._pendingAt;
     all[key] = merged;
-    state = merged;
     CMCC_CUR = key;
     try { $prefs.setValueForKey(JSON.stringify(all), CMCC_STORE); } catch (e) {}
 }
 
 function cmccUpdate(patch) {
     var st = cmccLoad();
+    // 抓参模式下 cmccLoad 返回 _pending：无时间戳（旧版滞留）或超过 10 分钟的 pending 视为上一个号的残留，丢弃防串号
+    if (!CMCC_CUR && st && Object.keys(st).length && !(st._pendingAt && Date.now() - Number(st._pendingAt) < 600000)) st = {};
     var newPhone = patch && patch.phone ? String(patch.phone) : "";
     var oldPhone = cmccStatePhone(st);
     if (newPhone && oldPhone && newPhone !== oldPhone) st = {};
@@ -468,9 +497,12 @@ function cmccOnRequestBody() {
         if (Object.keys(base).length) patch.base = base;
         var ua = cmccHeader(headers, "user-agent");
         if (ua) patch.h5Ua = ua;
+        var ph1 = cmccStatePhone({ base: patch.base });
+        var isNew1 = !!(ph1 && !cmccAll()[ph1]);
         cmccUpdate(patch);
         cmccLearnParams(url, cmccHeader(headers, "referer"));
-        if (patch.appToken || patch.base) cmccCaptureNotify("App CK 已保存，之后可自动签到");
+        if (ph1) cmccLog("抓参 appTokenLogin " + cmccMaskPhone(ph1) + (isNew1 ? "（新账号）" : ""));
+        if (patch.appToken || patch.base) cmccCaptureNotify("App CK 已保存，之后可自动签到", isNew1);
         return;
     }
     if (/\/biz-orange\/LN\/.+\/autoLogin/i.test(url)) {
@@ -483,9 +515,11 @@ function cmccOnRequestBody() {
         var ua2 = cmccHeader(headers, "user-agent");
         if (ua2) p.tplUa = ua2;
         if (tpl.tel) p.phone = String(tpl.tel);
-        var hadTpl = !!cmccLoad().tpl;
+        var existed2 = p.phone ? cmccAll()[p.phone] : null;
+        var hadTpl = !!(existed2 && existed2.tpl);
         cmccUpdate(p);
-        if (!hadTpl) cmccCaptureNotify("自动登录模板已保存，可自动刷新 CK");
+        if (p.phone) cmccLog("抓参 autoLogin " + cmccMaskPhone(p.phone) + (existed2 ? "" : "（新账号）"));
+        if (!hadTpl) cmccCaptureNotify("自动登录模板已保存，可自动刷新 CK", !!(p.phone && !existed2));
     }
 }
 
@@ -2342,7 +2376,7 @@ async function cmccRunOne(opts) {
 
 async function cmccTask(opts) {
     var all = cmccAll();
-    var keys = Object.keys(all).filter(function (k) { return k !== "_pending"; });
+    var keys = Object.keys(all).filter(function (k) { return k.charAt(0) !== "_"; });
     if (!keys.length) keys = ["_pending"];
     if (opts.wedgrabOnly) { await runWedGrabAll(keys); return; }
     for (var i = 0; i < keys.length; i++) {
