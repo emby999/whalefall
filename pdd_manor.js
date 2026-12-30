@@ -1080,7 +1080,8 @@ async function cronMain() {
   const cookieKeyCount = Object.keys(parseCookieStr(cookie)).length;
   console.log('[pdd_manor] init: cookieKeys=' + cookieKeyCount + ', hasAntiToken=' + Boolean(state.antiToken) + ', hasUid=' + Boolean(state.uid));
 
-  const bottleOnly = typeof $argument !== 'undefined' && /bottle/.test(String($argument || ''));
+  const __srcPath = (typeof $environment !== 'undefined' && $environment && $environment.sourcePath) || '';
+  const bottleOnly = (typeof $argument !== 'undefined' && /bottle/.test(String($argument || ''))) || /#bottle(?:$|[&?])/.test(String(__srcPath));
   const lines = [];
   try {
     await runManorFlows(state, lines, { bottleOnly });
