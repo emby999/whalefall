@@ -20,7 +20,7 @@
  *   捕获层新增 base64 明文 JSON 请求体解码，抓取真实 sessionKey 与 productNo（v1.8.2）
  *
  * GitHub: https://github.com/TomCatXue/MyCookieCenter
- * 鲸湾补丁 v2.0.0（2026-12-30）：BoxJS 填 dx_account=手机号#服务密码#AndroidID(可选) 自动登录跑全部（青龙 dxlin 登录链移植：0716登录→Ticket→SessionKey/Bearer/sign），含金豆转盘+天天有礼大转盘；未填账号走原抓参
+ * 鲸湾补丁 v2.0.1 多账号（换行/&分隔逐号登录，通知分号掩码）；v2.0.0（2026-12-30）：BoxJS 填 dx_account=手机号#服务密码#AndroidID(可选) 自动登录跑全部（青龙 dxlin 登录链移植：0716登录→Ticket→SessionKey/Bearer/sign），含金豆转盘+天天有礼大转盘；未填账号走原抓参
  */
 
 // ==================== 环境兼容层 ====================
@@ -5644,7 +5644,7 @@ return {
 })();
 
 
-const SCRIPT_VERSION = 'v2.0.0';
+const SCRIPT_VERSION = 'v2.0.1';
 // ==================== 业务常量与配置 ====================
 const STORAGE_KEYS = {
   SESSION_KEY: 'telecom_draw_session_key',
@@ -5959,7 +5959,7 @@ async function executeForAccount(triggerSource, sessionKey, productNo, ctx) {
     ? (hasWinning ? '🎉 周三会员日抽奖中奖啦！' : '周三会员日全套抽奖完成')
     : (hasWinning ? '🎉 幸运抽奖中奖啦！' : '幸运抽奖完成');
 
-  $.notify('中国电信 · 会员抽奖战报', subTitle, notifyBody);
+  $.notify('中国电信 · 会员抽奖战报', subTitle + ' ' + maskPhone(productNo), notifyBody);
 }
 
 // ==================== 4. 周三会员日抽奖实现 ====================
