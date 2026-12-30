@@ -46,6 +46,7 @@ const K = {
   stealWater: 'pdd_manor_steal_water',
   claimMissions: 'pdd_manor_claim_missions',
   doBrowse: 'pdd_manor_do_browse',
+  bottle: 'pdd_manor_bottle',
 };
 
 // ========================= 存储工具 =========================
@@ -378,6 +379,117 @@ async function claim201802Ready(state, summary) {
   }
 }
 
+
+// ========================= 水滴瓶（明日领取）自动探测 =========================
+// 浇水后水滴瓶累积（满700g得1400g），领取时间不固定（截图明日05:33）。
+// 每次 cron 从 SSR state 深扫水滴瓶字段（金额+可领时间+mission/activity id），
+// 存 prefs；到点后在三餐任务或每小时 bottle 任务里自动领取。
+function bottleNormTime(v) {
+  let n = Number(v || 0);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  if (n < 1e11) n *= 1000; // 秒 -> 毫秒
+  const now = Date.now();
+  if (n < now - 86400000 || n > now + 3 * 86400000) return 0;
+  return n;
+}
+function bottleFmtTime(ts) {
+  const d = new Date(ts), now = new Date();
+  const hh = String(d.getHours()).padStart(2, '0'), mm = String(d.getMinutes()).padStart(2, '0');
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  const tmr = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const isTmr = d.getFullYear() === tmr.getFullYear() && d.getMonth() === tmr.getMonth() && d.getDate() === tmr.getDate();
+  return (sameDay ? '今日' : isTmr ? '明日' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + hh + ':' + mm;
+}
+function bottleScan(info) {
+  const AMT = ['bottle_amount','tomorrow_amount','free_water_amount','stored_amount','store_amount','can_gain_amount','gain_amount','reward_amount','water_amount','amount','current_amount'];
+  const TIME = ['next_available_time','available_time','can_gain_time','gain_time','draw_time','claim_time','unlock_time','next_gain_time','tomorrow_time'];
+  const cands = [];
+  const stack = [[info, 'info', 0]];
+  const seen = new Set();
+  let nodes = 0;
+  while (stack.length && nodes < 6000) {
+    const [obj, path, depth] = stack.pop();
+    if (!obj || typeof obj !== 'object' || seen.has(obj) || depth > 8) continue;
+    seen.add(obj); nodes++;
+    const keys = Object.keys(obj);
+    const keyStr = (path + ' ' + keys.join(' ')).toLowerCase();
+    let amt = 0;
+    for (const k of AMT) { const v = Number(obj[k]); if (Number.isFinite(v) && v > 0) { amt = v; break; } }
+    let claimAt = 0;
+    for (const k of TIME) { const v = bottleNormTime(obj[k]); if (v) { claimAt = v; break; } }
+    const ready = Number(obj.unified_status) === 300 ||
+      (Number(obj.finished_count || 0) > Number(obj.drawed_count || 0) && Number(obj.finished_count || 0) > 0);
+    let score = 0;
+    if (/bottle|water_bag|reservoir|tomorrow|next_day|free_water|water_store|stored_water/.test(keyStr)) score += 5;
+    if (/water/.test(keyStr)) score += 1;
+    if (claimAt) score += 3;
+    if (ready) score += 2;
+    const mMission = /mission_list\.(\d+)/.exec(path);
+    const mActivity = /activity_vo_map\.(\d+)/.exec(path);
+    if (amt > 0 && (claimAt || ready) && score >= 4 && path !== 'info') {
+      cands.push({ amount: amt, claimAt, ready, score, path,
+        missionType: mMission ? Number(mMission[1]) : 0,
+        activityId: mActivity ? Number(mActivity[1]) : 0 });
+    }
+    for (const k of keys) {
+      const v = obj[k];
+      if (v && typeof v === 'object') stack.push([v, path + '.' + k, depth + 1]);
+    }
+  }
+  cands.sort((a, b) => b.score - a.score || b.amount - a.amount);
+  return cands[0] || null;
+}
+async function bottleProbeAndClaim(info, state, lines) {
+  let b = bottleScan(info);
+  if (b) {
+    pset(K.bottle, JSON.stringify(Object.assign({ seenAt: Date.now() }, b)));
+    console.log('[pdd_manor] bottle probe: ' + JSON.stringify(b));
+  } else {
+    try { b = JSON.parse(pget(K.bottle) || 'null'); } catch (e) { b = null; }
+    if (b) console.log('[pdd_manor] bottle probe: no field in SSR, using saved ' + JSON.stringify(b));
+  }
+  if (!b || !(b.amount > 0)) { lines.push('🍼 水滴瓶: 未探测到（浇水后下轮自动再探）'); return; }
+  const due = b.ready || (b.claimAt && b.claimAt <= Date.now());
+  if (!due) {
+    lines.push('🍼 水滴瓶: ' + b.amount + 'g，' + (b.claimAt ? bottleFmtTime(b.claimAt) + '可领' : '待可领') + '（每小时自动探测领取）');
+    return;
+  }
+  // 到点领取：mission 走 complete/gain -> complete，activity 走 common/water/gain
+  const attempts = [];
+  if (b.missionType) {
+    attempts.push(['/manor/mission/complete/gain', { mission_type: b.missionType, gain_time: 1, no_reward: false, store_to_water_bag: false, extra_info_map: {} }]);
+    attempts.push(['/manor/mission/complete', { mission_type: b.missionType, fun_id: 'wechat_app_home', store_to_water_bag: false }]);
+  }
+  if (b.activityId) {
+    attempts.push(['/manor/common/water/gain', { fun_id: 'wechat_app_home', type: b.activityId, low_end_device: 'false', params: { operation_type: 1, operation_channel: 5 } }]);
+  }
+  if (!attempts.length) {
+    lines.push('🍼 水滴瓶: ' + b.amount + 'g 已到领取时间，但未识别领取接口（路径 ' + (b.path || '?') + '），请手动领一次并反馈日志');
+    return;
+  }
+  for (const [path, payload] of attempts) {
+    try {
+      await humanDelay(1500, 2500);
+      const res = await manorPost(path, payload, state);
+      const gained = Array.isArray(res.reward_list)
+        ? res.reward_list.reduce((acc, r) => acc + Number(r.reward_amount || 0), 0)
+        : Number(res.reward_amount || 0);
+      if (res.success || res.result === true || gained > 0) {
+        if (validWater(res.water_amount)) state.waterAmount = Number(res.water_amount);
+        else if (gained > 0) state.waterAmount += gained;
+        pset(K.bottle, '');
+        lines.push('🍼 水滴瓶: 已领取 +' + (gained || b.amount) + 'g');
+        return;
+      }
+      checkRisk(res, state);
+      console.log('[pdd_manor] bottle claim ' + path + ' -> ' + JSON.stringify(res).slice(0, 200));
+    } catch (e) {
+      console.log('[pdd_manor] bottle claim err: ' + fmtErr(e));
+    }
+  }
+  lines.push('🍼 水滴瓶: ' + b.amount + 'g 到点但领取未成功，下轮再试');
+}
+
 // ========================= 果园自动化流程 =========================
 
 // 浇水（核心操作）：次数按水滴量算，单轮上限 waterTimes；10018 后仍浇但降速，浇水本身遇风控才停
@@ -431,7 +543,8 @@ async function doWatering(state, lines, opts) {
   return cnt;
 }
 
-async function runManorFlows(state, lines) {
+async function runManorFlows(state, lines, opts) {
+  const bottleOnly = Boolean(opts && opts.bottleOnly);
   const claimMissions = pbool(K.claimMissions, CONF.claimMissions);
   const stealWater = pbool(K.stealWater, CONF.stealWater);
   const doBrowse = pbool(K.doBrowse, CONF.doBrowse);
@@ -466,6 +579,13 @@ async function runManorFlows(state, lines) {
   const uidMasked = info.uid ? String(info.uid).slice(0, 4) + '****' : (info.nick_name || '本机');
   lines.push('🌳 账号: ' + uidMasked + ' | 初始水滴: ' + state.waterAmount + 'g');
   await humanDelay(1500, 2500);
+
+  // 水滴瓶探测+到点领取（领到的水可直接浇）；bottle 模式只做这一件事
+  await bottleProbeAndClaim(info, state, lines);
+  if (bottleOnly) {
+    lines.push('🌱 结余水滴: ' + state.waterAmount + 'g');
+    return;
+  }
 
   // 浇水优先：先把存量水滴浇掉，后面任务触发风控也不影响浇水
   state.wateredTotal = 0;
@@ -956,9 +1076,10 @@ async function cronMain() {
   const cookieKeyCount = Object.keys(parseCookieStr(cookie)).length;
   console.log('[pdd_manor] init: cookieKeys=' + cookieKeyCount + ', hasAntiToken=' + Boolean(state.antiToken) + ', hasUid=' + Boolean(state.uid));
 
+  const bottleOnly = typeof $argument !== 'undefined' && /bottle/.test(String($argument || ''));
   const lines = [];
   try {
-    await runManorFlows(state, lines);
+    await runManorFlows(state, lines, { bottleOnly });
   } catch (e) {
     lines.push('⚠️ 执行异常: ' + fmtErr(e));
   }
@@ -978,7 +1099,7 @@ if ((typeof $request !== 'undefined' && $request) || (typeof $response !== 'unde
   cronMain().catch(e => {
     console.log('[pdd_manor] fatal: ' + (e && e.stack ? e.stack : fmtErr(e)));
     if (typeof $notify === 'function') {
-      $notify('拼多多多多果园', '执行异常', StringfmtErr(e));
+      $notify('拼多多多多果园', '执行异常', fmtErr(e));
     }
     $done();
   });
@@ -993,6 +1114,7 @@ if (typeof module !== 'undefined') {
     extractCookieVal,
     manorPost,
     runManorFlows,
+    bottleScan,
     hookMain,
     cronMain,
     pget,
