@@ -10,10 +10,10 @@ arg2 = switch,true,tag=抓参
 arg3 = input,"18 8 * * *",tag=定时
 
 [Script]
-http-request ^https:\/\/m\.pinduoduo\.net\/ tag=拼多多抓参-会员页, enable={arg2}, timeout=30, script-path=https://raw.githubusercontent.com/emby77/whalefall/main/pdddk_loon.js?v=1.0.1
-http-request ^https:\/\/api\.pinduoduo\.com\/api\/ tag=拼多多抓参-接口, enable={arg2}, timeout=30, script-path=https://raw.githubusercontent.com/emby77/whalefall/main/pdddk_loon.js?v=1.0.1
-http-request ^https:\/\/mobile\.yangkeduo\.com\/ tag=拼多多抓参-网页版, enable={arg2}, timeout=30, script-path=https://raw.githubusercontent.com/emby77/whalefall/main/pdddk_loon.js?v=1.0.1
-cron {arg3} tag=拼多多打卡, enable={arg1}, timeout=300, script-path=https://raw.githubusercontent.com/emby77/whalefall/main/pdddk_loon.js?v=1.0.1
+http-request ^https:\/\/m\.pinduoduo\.net\/ tag=拼多多抓参-会员页, enable={arg2}, timeout=30, script-path=https://raw.githubusercontent.com/emby999/whalefall/main/pdddk_loon.js?v=1.0.1
+http-request ^https:\/\/api\.pinduoduo\.com\/api\/ tag=拼多多抓参-接口, enable={arg2}, timeout=30, script-path=https://raw.githubusercontent.com/emby999/whalefall/main/pdddk_loon.js?v=1.0.1
+http-request ^https:\/\/mobile\.yangkeduo\.com\/ tag=拼多多抓参-网页版, enable={arg2}, timeout=30, script-path=https://raw.githubusercontent.com/emby999/whalefall/main/pdddk_loon.js?v=1.0.1
+cron {arg3} tag=拼多多打卡, enable={arg1}, timeout=300, script-path=https://raw.githubusercontent.com/emby999/whalefall/main/pdddk_loon.js?v=1.0.1
 
 [MITM]
 hostname = m.pinduoduo.net, api.pinduoduo.com, mobile.yangkeduo.com

@@ -2,7 +2,7 @@
 
 Rue 自用 Loon / Quantumult X 脚本库，只保留当前常用条目。
 
-- 面板：https://emby77.github.io/whalefall/
+- 面板：https://emby999.github.io/whalefall/
 - Loon 插件与脚本：仓库根目录
 - Quantumult X：`docs/qx/`
 

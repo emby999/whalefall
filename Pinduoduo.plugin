@@ -8,7 +8,7 @@
 arg1 = switch,true,tag=净化开关
 
 [Script]
-http-response ^https:\/\/api\.pinduoduo\.com\/api\/alexa\/homepage\/hub(\/refresh)?\? tag=拼多多净化-首页, enable={arg1}, requires-body=true, timeout=30, script-path=https://raw.githubusercontent.com/emby77/whalefall/main/pinduoduo_loon.js?v=1.1.0
+http-response ^https:\/\/api\.pinduoduo\.com\/api\/alexa\/homepage\/hub(\/refresh)?\? tag=拼多多净化-首页, enable={arg1}, requires-body=true, timeout=30, script-path=https://raw.githubusercontent.com/emby999/whalefall/main/pinduoduo_loon.js?v=1.1.0
 
 [MITM]
 hostname = api.pinduoduo.com

@@ -1,0 +1,50 @@
+name: Sync upstream
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Sync main from upstream
+        run: |
+          git remote add upstream https://github.com/emby77/whalefall.git || true
+          git fetch upstream
+          git checkout main
+          BEFORE=$(git rev-parse HEAD)
+          git merge upstream/main --no-commit --no-ff || true
+          if git diff --name-only --diff-filter=U | grep -qv '^\.github/workflows/'; then echo "merge conflicts outside .github/workflows"; exit 1; fi
+          git rm -rf --ignore-unmatch .github/workflows >/dev/null 2>&1 || true
+          git checkout $BEFORE -- .github/workflows || true
+          python3 - <<'PYEOF'
+          import os
+          for root,dirs,files in os.walk('.'):
+              if '.git' in root.split(os.sep): continue
+              dirs[:]=[d for d in dirs if d!='.git']
+              for f in files:
+                  p=os.path.join(root,f)
+                  if os.path.getsize(p)>300000: continue
+                  try: t=open(p,encoding='utf-8').read()
+                  except Exception: continue
+                  o=t
+                  t=t.replace('emby77/whalefall','emby999/whalefall')
+                  t=t.replace('emby77.github.io/whalefall','emby999.github.io/whalefall')
+                  t=t.replace('https://quantumultx.x77.kdns.fr/s/qishui-clean.js','https://raw.githubusercontent.com/emby999/whalefall/main/qishui-clean.js')
+                  if p.endswith('cmcc_sign_loon.js'):
+                      t=t.replace('var $prefs = {','globalThis.$prefs = {')
+                      t=t.replace('var $notify = function','globalThis.$notify = function')
+                      t=t.replace('var $task = {','globalThis.$task = {')
+                  if t!=o: open(p,'w',encoding='utf-8').write(t)
+          PYEOF
+          git add -A
+          git diff --cached --quiet || git commit -m "Sync upstream $(date -u +%F)"
+      - name: Push synced main
+        run: git push origin main
