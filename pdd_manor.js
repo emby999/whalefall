@@ -1,5 +1,6 @@
 /**
- * 拼多多多多果园 (App/微信小程序版) —— Quantumult X 双模式脚本 v1.0.10
+ * 拼多多多多果园 (App/微信小程序版) —— Quantumult X 双模式脚本 v1.0.11
+ * v1.0.11: 水滴瓶排除 user_manor_info.water_amount（当前水滴）误报，探针打印 mission_list 明日到期项全部字段定位水滴瓶 mission
  * v1.0.10: 水滴瓶探测扩大到整个 window.rawData，字段名单扩充，探针日志打印顶层键/关键词路径/被拒候选
  * v1.0.8: 交叉抓参同时写 Loon 打卡状态键 pdd_loon_state_v1，cron 兜底也读它
  *
@@ -416,7 +417,7 @@ function bottleScan(info) {
   const TIME = ['next_available_time','available_time','can_gain_time','gain_time','draw_time','claim_time','unlock_time','next_gain_time','tomorrow_time','available_at','claim_at','expire_time','end_time','countdown','remain_time','remaining_time','left_time','wait_time','delay_time'];
   const root = (info && info.__rawData) || info;
   try { console.log('[probe] bottle SSR顶层键: ' + Object.keys(root || {}).join(',')); } catch (e) {}
-  const cands = [], rejected = [], kwPaths = [];
+  const cands = [], rejected = [], kwPaths = [], missionProbe = [];
   const stack = [[root, 'rawData', 0]];
   const seen = new Set();
   let nodes = 0;
@@ -426,7 +427,8 @@ function bottleScan(info) {
     seen.add(obj); nodes++;
     const keys = Object.keys(obj);
     const keyStr = (path + ' ' + keys.join(' ')).toLowerCase();
-    const strong = /bottle|water_bag|waterbag|reservoir|tomorrow|next_day|free_water|water_store|stored_water|bag/.test(keyStr);
+    // strong 只看路径本身，不看子键名：user_manor_info 含 bag 子键时曾误报其 water_amount（当前水滴）
+    const strong = /bottle|water_bag|waterbag|reservoir|tomorrow|next_day|free_water|water_store|stored_water/.test(path.toLowerCase());
     if (strong && kwPaths.length < 20 && depth > 0) {
       const prim = {};
       for (const k of keys) { const v = obj[k]; if (v === null || typeof v !== 'object') prim[k] = v; }
@@ -443,9 +445,26 @@ function bottleScan(info) {
     if (/water/.test(keyStr)) score += 1;
     if (claimAt) score += 3;
     if (ready) score += 2;
+    // 探针：mission_list 里明日到期/大额项打印全部原始字段，定位水滴瓶 mission
+    if (/mission_list\.\d+$/.test(path)) {
+      const exp = bottleNormTime(obj.expire_time) || bottleNormTime(obj.end_time);
+      const tomorrow = new Date(); tomorrow.setHours(24, 0, 0, 0);
+      if ((exp && exp <= tomorrow.getTime() + 86400000) || amt >= 100) {
+        const prim = {};
+        for (const k of keys) { const v = obj[k]; if (v === null || typeof v !== 'object') prim[k] = v; }
+        missionProbe.push({ amt, line: path + ' ' + JSON.stringify(prim).slice(0, 600) });
+      }
+    }
+    if (/user_manor_info$/.test(path)) {
+      const prim = {};
+      for (const k of keys) { const v = obj[k]; if (v === null || typeof v !== 'object') prim[k] = v; }
+      console.log('[probe] bottle user_manor_info字段: ' + JSON.stringify(prim).slice(0, 600));
+      console.log('[probe] bottle user_manor_info子键: ' + keys.filter(k => obj[k] && typeof obj[k] === 'object').join(','));
+    }
     const mMission = /mission_list\.(\d+)/.exec(path);
     const mActivity = /activity_vo_map\.(\d+)/.exec(path);
-    if (amt > 0 && path !== 'rawData') {
+    const genericAmt = ['water_amount','amount','current_amount','total_amount','value'].includes(amtKey);
+    if (amt > 0 && path !== 'rawData' && !/user_manor_info$/.test(path) && !(genericAmt && !strong && !claimAt && !ready)) {
       if ((claimAt || ready || strong) && score >= 4) {
         cands.push({ amount: amt, claimAt, ready, score, path, amtKey,
           missionType: mMission ? Number(mMission[1]) : 0,
@@ -462,6 +481,8 @@ function bottleScan(info) {
   }
   for (const l of kwPaths) console.log('[probe] bottle 关键词路径: ' + l);
   for (const l of rejected.slice(0, 10)) console.log('[probe] bottle 被拒候选: ' + l);
+  missionProbe.sort((a, b) => b.amt - a.amt);
+  for (const m of missionProbe.slice(0, 15)) console.log('[probe] bottle mission明日项: ' + m.line);
   cands.sort((a, b) => b.score - a.score || b.amount - a.amount);
   console.log('[probe] bottle 扫描节点=' + nodes + ' 候选=' + cands.length + (cands[0] ? ' 最优=' + JSON.stringify(cands[0]) : ''));
   return cands[0] || null;
