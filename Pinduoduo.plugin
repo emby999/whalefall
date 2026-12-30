@@ -12,7 +12,7 @@ DOMAIN,titan.pinduoduo.com,REJECT
 DOMAIN,titan-mt.pinduoduo.com,REJECT
 
 [Script]
-http-response ^https:\/\/api\.pinduoduo\.com\/api\/alexa\/homepage\/hub(\/refresh)?\? tag=拼多多净化-首页, enable={arg1}, requires-body=true, timeout=30, script-path=https://raw.githubusercontent.com/emby999/whalefall/main/pinduoduo_loon.js?v=1.1.1
+http-response ^https:\/\/api\.pinduoduo\.com\/api\/alexa\/homepage\/hub(\/refresh)?\? tag=拼多多净化-首页, enable={arg1}, requires-body=true, timeout=30, script-path=https://raw.githubusercontent.com/emby999/whalefall/main/pinduoduo_loon.js?v=1.1.2
 
 [MITM]
 hostname = api.pinduoduo.com
