@@ -1,26 +1,32 @@
 // 拼多多打卡 · Loon 版
-// 基于 ZenmoFeiShi/Qx 的 pdddk.js v1.2.0 适配（原作者 TG@ZenMoFiShi，仓库无 LICENSE，仅供个人学习自用）
+// 基于 ZenmoFeiShi/Qx 的 pdddk.js v1.2.3 适配（Loon 版 v1.0.3）（原作者 TG@ZenMoFiShi，仓库无 LICENSE，仅供个人学习自用）
 // 用法：导入后进入拼多多百亿补贴会员打卡页一次自动获取/刷新 CK；每天 08:18 自动打卡
-// ===== Loon 兼容层 =====
-const $prefs = {
-  valueForKey: function (k) { const v = $persistentStore.read(k); return v === undefined ? null : v; },
-  setValueForKey: function (v, k) { return $persistentStore.write(String(v), k); },
-  removeValueForKey: function (k) { return $persistentStore.write(null, k); }
-};
-const $notify = function (t, s, b) { $notification.post(t, s || '', b || ''); };
-const $task = {
-  fetch: function (o) {
-    return new Promise(function (resolve, reject) {
-      const cb = function (err, resp, data) {
-        if (err) return reject(err);
-        resolve({ statusCode: resp.status, headers: resp.headers, body: data });
-      };
-      const opt = { url: o.url, headers: o.headers || {}, body: o.body, timeout: 30000 };
-      if ((o.method || 'GET').toUpperCase() === 'POST') $httpClient.post(opt, cb);
-      else $httpClient.get(opt, cb);
-    });
-  }
-};
+// ===== Loon 兼容层（globalThis 守卫，不 var/const 声明遮蔽 QX 原生 $prefs/$notify/$task）=====
+if (typeof $prefs === "undefined" && typeof $persistentStore !== "undefined") {
+  globalThis.$prefs = {
+    valueForKey: function (k) { var v = $persistentStore.read(k); return v === undefined ? null : v; },
+    setValueForKey: function (v, k) { return $persistentStore.write(String(v), k); },
+    removeValueForKey: function (k) { return $persistentStore.write(null, k); }
+  };
+}
+if (typeof $notify === "undefined" && typeof $notification !== "undefined") {
+  globalThis.$notify = function (t, s, b) { $notification.post(t, s || "", b || ""); };
+}
+if (typeof $task === "undefined" && typeof $httpClient !== "undefined") {
+  globalThis.$task = {
+    fetch: function (o) {
+      return new Promise(function (resolve, reject) {
+        var cb = function (err, resp, data) {
+          if (err) return reject(new Error(pddError(err)));
+          resolve({ statusCode: resp ? resp.status : 0, headers: resp ? resp.headers : {}, body: data });
+        };
+        var opt = { url: o.url, headers: o.headers || {}, body: o.body, timeout: 30000, "auto-cookie": false };
+        if ((o.method || "GET").toUpperCase() === "POST") $httpClient.post(opt, cb);
+        else $httpClient.get(opt, cb);
+      });
+    }
+  };
+}
 // ===== 原脚本逻辑 =====
 const PDD_NAME = "拼多多打卡";
 const PDD_STATE_KEY = "pdd_loon_state_v1";
@@ -60,7 +66,12 @@ function pddLog(text) {
 }
 
 function pddError(err) {
-    return (err && (err.message || err.error)) || String(err || "未知错误");
+    if (!err) return "未知错误";
+    if (typeof err === "string") return err;
+    if (err.message) return String(err.message);
+    if (err.error) return typeof err.error === "string" ? err.error : pddError(err.error);
+    try { const j = JSON.stringify(err); if (j && j !== "{}") return j; } catch (e) {}
+    return "未知错误";
 }
 
 function pddSleep(ms) {
@@ -177,7 +188,7 @@ function pddCaptureRequest(req) {
         dirty = true;
     }
 
-    const anti = pddHeader(headers, "anti-token").trim();
+    const anti = (pddHeader(headers, "anti-token") || pddHeader(headers, "anti-content")).trim();
     if (anti && anti.length >= 20 && anti !== st.antiToken) {
         st.antiToken = anti;
         dirty = true;
