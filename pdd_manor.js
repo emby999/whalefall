@@ -1,5 +1,6 @@
 /**
- * 拼多多多多果园 (App/微信小程序版) —— Quantumult X 双模式脚本
+ * 拼多多多多果园 (App/微信小程序版) —— Quantumult X 双模式脚本 v1.0.8
+ * v1.0.8: 交叉抓参同时写 Loon 打卡状态键 pdd_loon_state_v1，cron 兜底也读它
  *
  * 用法见同目录 pdd_manor.README.md / pdd_manor.conf
  *
@@ -1022,16 +1023,19 @@ function hookMain() {
       $notify('拼多多果园凭证', '已更新凭证', 'Cookie (' + mergedKeyCount + ' 项) 与风控参数已保存');
     }
     // QX 同类型重写只跑第一条：果园与打卡规则重叠，本脚本先跑时顺手写打卡凭证，避免打卡抓不到
+    // QX 与 Loon 打卡状态键不同(pdd_qx_state_v1 / pdd_loon_state_v1)，两个都写，Loon 里果园先跑也能喂打卡
     try {
       if (tokenVal || capturedAnti) {
-        const dk = JSON.parse(pget('pdd_qx_state_v1') || '{}') || {};
-        let dkDirty = false;
-        if (tokenVal && dk.token !== tokenVal) { dk.token = tokenVal; dk.cookies = dk.cookies || {}; dk.cookies.PDDAccessToken = tokenVal; dkDirty = true; }
         const uidM = /[?&]pdduid=(\d+)/.exec(url);
         const uidV = (uidM && uidM[1] !== '0' ? uidM[1] : '') || extractCookieVal(merged, 'pdd_user_id');
-        if (uidV && dk.uid !== uidV) { dk.uid = uidV; dkDirty = true; }
-        if (capturedAnti && dk.antiToken !== anti) { dk.antiToken = anti; dkDirty = true; }
-        if (dkDirty) { dk.updatedAt = Date.now(); pset('pdd_qx_state_v1', JSON.stringify(dk)); }
+        ['pdd_qx_state_v1', 'pdd_loon_state_v1'].forEach(function (stateKey) {
+          const dk = JSON.parse(pget(stateKey) || '{}') || {};
+          let dkDirty = false;
+          if (tokenVal && dk.token !== tokenVal) { dk.token = tokenVal; dk.cookies = dk.cookies || {}; dk.cookies.PDDAccessToken = tokenVal; dkDirty = true; }
+          if (uidV && dk.uid !== uidV) { dk.uid = uidV; dkDirty = true; }
+          if (capturedAnti && dk.antiToken !== anti) { dk.antiToken = anti; dkDirty = true; }
+          if (dkDirty) { dk.updatedAt = Date.now(); pset(stateKey, JSON.stringify(dk)); }
+        });
       }
     } catch (e) {}
 
@@ -1050,7 +1054,7 @@ async function cronMain() {
   let cookie = (pget(K.cookie) || '').trim();
   if (!cookie) {
     let fallback = (pget('pdd_access_token') || pget(K.legacyToken) || '').trim();
-    if (!fallback) { try { const dk = JSON.parse(pget('pdd_qx_state_v1') || '{}') || {}; const m = Object.assign({}, dk.apiCookies || {}, dk.cookies || {}); if (dk.token) m.PDDAccessToken = dk.token; if (dk.uid && !m.pdd_user_id) m.pdd_user_id = dk.uid; if (m.PDDAccessToken) fallback = Object.keys(m).filter(k => m[k]).map(k => k + '=' + m[k]).join('; '); if (dk.antiToken && !pget(K.antiToken)) pset(K.antiToken, dk.antiToken); } catch (e) {} }
+    if (!fallback) { try { const dk = JSON.parse(pget('pdd_qx_state_v1') || pget('pdd_loon_state_v1') || '{}') || {}; const m = Object.assign({}, dk.apiCookies || {}, dk.cookies || {}); if (dk.token) m.PDDAccessToken = dk.token; if (dk.uid && !m.pdd_user_id) m.pdd_user_id = dk.uid; if (m.PDDAccessToken) fallback = Object.keys(m).filter(k => m[k]).map(k => k + '=' + m[k]).join('; '); if (dk.antiToken && !pget(K.antiToken)) pset(K.antiToken, dk.antiToken); } catch (e) {} }
     if (fallback) {
       cookie = fallback.includes('=') ? fallback : 'PDDAccessToken=' + fallback;
       pset(K.cookie, cookie);
