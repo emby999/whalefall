@@ -80,6 +80,14 @@ function todayStr() {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
+function errMsg(e) {
+  if (!e) return 'unknown error';
+  if (typeof e === 'string') return e;
+  if (e.message) return String(e.message);
+  try { const j = JSON.stringify(e); if (j && j !== '{}') return j; } catch (_) {}
+  try { return String(e); } catch (_) { return 'unknown error'; }
+}
+
 function secondsSinceMidnight() {
   const d = new Date();
   return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
@@ -213,8 +221,16 @@ function extractRawData(html) {
 
 // ========================= HTTP 请求封装 =========================
 function httpFetch(opts) {
-  return new Promise((resolve, reject) => {
-    $task.fetch(opts).then(resolve, reject);
+  const attempt = () => new Promise((resolve, reject) => {
+    let ret;
+    try { ret = $task.fetch(Object.assign({ timeout: 30 }, opts)); }
+    catch (e) { reject(new Error(errMsg(e))); return; }
+    Promise.resolve(ret).then(resolve, e => reject(new Error(errMsg(e))));
+  });
+  return attempt().catch(async e => {
+    console.log('[pdd_manor] fetch retry: ' + errMsg(e) + ' url=' + String(opts && opts.url || '').slice(0, 80));
+    await sleep(2000);
+    return attempt();
   });
 }
 
@@ -234,6 +250,7 @@ async function fetchGardenState(state) {
     state.cookie = mergeCookies(state.cookie, sc);
     pset(K.cookie, state.cookie);
   }
+  console.log('[pdd_manor] garden page status=' + (resp.statusCode || resp.status || '?') + ' bodyLen=' + String(resp.body || '').length);
   const rawData = extractRawData(resp.body || '');
   const info = rawData && rawData.globalStore && rawData.globalStore.playerInfo && rawData.globalStore.playerInfo.user_manor_info;
   return info || null;
@@ -347,7 +364,12 @@ async function runManorFlows(state, lines) {
   state.act201802 = null;
 
   // 1) 获取 SSR 初始状态
-  const info = await fetchGardenState(state);
+  let info = null;
+  try { info = await fetchGardenState(state); }
+  catch (e) {
+    lines.push('⚠️ 果园页面请求失败: ' + errMsg(e) + '（检查节点/分流，mobile.yangkeduo.com 需能直连或走可用节点）');
+    return;
+  }
   if (!info || info.error_code === 40001) {
     const errDesc = info && (info.error_msg || info.error_code) ? ' (' + (info.error_msg || info.error_code) + ')' : '';
     lines.push('⚠️ 登录态已失效' + errDesc + '，请在微信小程序重新打开一次多多果园');
@@ -397,7 +419,7 @@ async function runManorFlows(state, lines) {
             lines.push('⚠️ 三餐领水: ' + (mealRes.error_msg || mealRes.error_code));
           }
         } catch (e) {
-          lines.push('⚠️ 三餐领水异常: ' + (e && e.message ? e.message : e));
+          lines.push('⚠️ 三餐领水异常: ' + errMsg(e));
         }
         await humanDelay(2000, 3500);
       }
@@ -426,7 +448,7 @@ async function runManorFlows(state, lines) {
           lines.push('⚠️ 气泡领水: ' + (gainRes.error_msg || gainRes.error_code));
         }
       } catch (e) {
-        lines.push('⚠️ 气泡领水异常: ' + (e && e.message ? e.message : e));
+        lines.push('⚠️ 气泡领水异常: ' + errMsg(e));
       }
       await humanDelay(2000, 3500);
     }
@@ -604,7 +626,7 @@ async function runManorFlows(state, lines) {
           }
         }
       } catch (e) {
-        dailyParts.push('任务查询异常: ' + (e && e.message ? e.message : e));
+        dailyParts.push('任务查询异常: ' + errMsg(e));
       }
     }
 
@@ -762,7 +784,7 @@ async function runManorFlows(state, lines) {
         }
       }
     } catch (e) {
-      lines.push('⚠️ 偷水异常: ' + (e && e.message ? e.message : e));
+      lines.push('⚠️ 偷水异常: ' + errMsg(e));
     }
   }
 
@@ -865,7 +887,7 @@ function hookMain() {
       pset(K.legacyToken, tokenVal);
     }
   } catch (e) {
-    console.log('[pdd_manor] hook err: ' + (e && e.message ? e.message : e));
+    console.log('[pdd_manor] hook err: ' + errMsg(e));
   }
   $done({});
 }
@@ -906,7 +928,7 @@ async function cronMain() {
   try {
     await runManorFlows(state, lines);
   } catch (e) {
-    lines.push('⚠️ 执行异常: ' + (e && e.message ? e.message : e));
+    lines.push('⚠️ 执行异常: ' + errMsg(e));
   }
 
   const summary = lines.join('\n——\n');
@@ -922,9 +944,9 @@ if ((typeof $request !== 'undefined' && $request) || (typeof $response !== 'unde
   hookMain();
 } else if (typeof $prefs !== 'undefined' && typeof $task !== 'undefined') {
   cronMain().catch(e => {
-    console.log('[pdd_manor] fatal: ' + (e && e.stack ? e.stack : e));
+    console.log('[pdd_manor] fatal: ' + (e && e.stack ? e.stack : errMsg(e)));
     if (typeof $notify === 'function') {
-      $notify('拼多多多多果园', '执行异常', String(e && e.message ? e.message : e));
+      $notify('拼多多多多果园', '执行异常', StringerrMsg(e));
     }
     $done();
   });
