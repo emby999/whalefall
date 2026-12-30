@@ -225,6 +225,27 @@ function pddCaptureRequest(req) {
         }
     }
 
+    // 顺手写果园凭证：App 打开果园时打卡规则先跑也能抓到果园 CK
+    try {
+        const manorPrev = $prefs.valueForKey('pdd_manor_cookie') || '';
+        const manorPrevToken = (pddParseCookie(manorPrev).PDDAccessToken) || '';
+        const manorMap = pddParseCookie(manorPrev);
+        let manorDirty = false;
+        const srcMap = Object.assign({}, st.apiCookies || {}, st.cookies || {});
+        Object.keys(srcMap).forEach(k => { if (srcMap[k] && manorMap[k] !== srcMap[k]) { manorMap[k] = srcMap[k]; manorDirty = true; } });
+        if (st.token && manorMap.PDDAccessToken !== st.token) { manorMap.PDDAccessToken = st.token; manorDirty = true; }
+        if (manorDirty && manorMap.PDDAccessToken) {
+            $prefs.setValueForKey(pddCookieLine(manorMap), 'pdd_manor_cookie');
+            $prefs.setValueForKey(manorMap.PDDAccessToken, 'ddgyck');
+            if (manorMap.PDDAccessToken !== manorPrevToken) {
+                pddLog('果园凭证已同步保存');
+                $notify('拼多多果园凭证', '已更新凭证', 'Cookie (' + Object.keys(manorMap).length + ' 项) 已保存');
+            }
+        }
+        if (st.antiToken && $prefs.valueForKey('pdd_manor_anti_token') !== st.antiToken) {
+            $prefs.setValueForKey(st.antiToken, 'pdd_manor_anti_token');
+        }
+    } catch (e) {}
     const tokenChanged = !!(st.token && st.token !== oldToken);
     if (dirty) {
         st.updatedAt = Date.now();
