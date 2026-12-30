@@ -1,6 +1,6 @@
 /**
  * 中国联通(10010) 每日签到 + 月签礼 + 签到任务 + 通通乡村 —— Quantumult X 双模式脚本
- * 版本: v1.0.3（2026-12-30：补任务中心/话费红包，串行限次防断开）
+ * 版本: v1.1.0（2026-12-30：天天领现金/联通祝福/权益超市，参考 aliezencore/qingLongScripts china-unicom）
  *
  * 用法见同目录 unicom10010.README.md / unicom10010.conf
  *
@@ -78,7 +78,7 @@ function sameDayMs(tsA, tsB) {
 
 const sleep = ms => new Promise(res => setTimeout(res, ms));
 let __done=false; function doneOnce(v){ if(__done) return; __done=true; try{$done(v);}catch(e){} }
-const DEADLINE=Date.now()+100000; function timeLeft(){return DEADLINE-Date.now();}
+const DEADLINE=Date.now()+150000; function timeLeft(){return DEADLINE-Date.now();}
 
 async function humanDelay(minMs, maxMs) {
   const scale = Number(CONF.delayScale);
@@ -636,6 +636,179 @@ async function redPacketFlow(cookie, lines) {
   } catch(e) {}
 }
 
+// ========================= 加密工具 (MD5/SHA256/HMAC, 纯JS) =========================
+function utf8Bytes(str){const b=[];for(let i=0;i<str.length;i++){let c=str.charCodeAt(i);if(c<128)b.push(c);else if(c<2048){b.push(192|c>>6,128|c&63);}else if(c>=0xD800&&c<0xDC00&&i+1<str.length){const c2=str.charCodeAt(++i);c=0x10000+((c&1023)<<10)+(c2&1023);b.push(240|c>>18,128|c>>12&63,128|c>>6&63,128|c&63);}else b.push(224|c>>12,128|c>>6&63,128|c&63);}return b;}
+function b64EncodeBytes(bytes){const t='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';let o='';for(let i=0;i<bytes.length;i+=3){const a=bytes[i],b=i+1<bytes.length?bytes[i+1]:0,c=i+2<bytes.length?bytes[i+2]:0;o+=t[a>>2]+t[((a&3)<<4)|(b>>4)]+(i+1<bytes.length?t[((b&15)<<2)|(c>>6)]:'=')+(i+2<bytes.length?t[c&63]:'=');}return o;}
+function b64DecodeStr(s){s=String(s||'').replace(/-/g,'+').replace(/_/g,'/').replace(/\s/g,'');while(s.length%4)s+='=';const t='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';const bytes=[];for(let i=0;i<s.length;i+=4){const a=t.indexOf(s[i]),b=t.indexOf(s[i+1]),c=s[i+2]==='='?-1:t.indexOf(s[i+2]),d=s[i+3]==='='?-1:t.indexOf(s[i+3]);bytes.push((a<<2)|(b>>4));if(c>=0)bytes.push(((b&15)<<4)|(c>>2));if(d>=0)bytes.push(((c&3)<<6)|d);}let o='';for(let i=0;i<bytes.length;){const a=bytes[i++];if(a<128)o+=String.fromCharCode(a);else if(a<224)o+=String.fromCharCode(((a&31)<<6)|(bytes[i++]&63));else if(a<240)o+=String.fromCharCode(((a&15)<<12)|((bytes[i++]&63)<<6)|(bytes[i++]&63));else{const cp=((a&7)<<18)|((bytes[i++]&63)<<12)|((bytes[i++]&63)<<6)|(bytes[i++]&63);o+=String.fromCharCode(0xD800+((cp-0x10000)>>10),0xDC00+((cp-0x10000)&1023));}}return o;}
+function md5hex(str){const S=[7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21];const K=[];for(let i=0;i<64;i++)K[i]=Math.floor(Math.abs(Math.sin(i+1))*4294967296);const bytes=utf8Bytes(str);const bitLen=bytes.length*8;bytes.push(128);while(bytes.length%64!==56)bytes.push(0);for(let i=0;i<8;i++)bytes.push(Math.floor(bitLen/Math.pow(2,8*i))%256);let a0=0x67452301,b0=0xefcdab89,c0=0x98badcfe,d0=0x10325476;const rot=(x,c)=>((x<<c)|(x>>>(32-c)));for(let off=0;off<bytes.length;off+=64){const M=[];for(let i=0;i<16;i++)M[i]=bytes[off+i*4]|bytes[off+i*4+1]<<8|bytes[off+i*4+2]<<16|bytes[off+i*4+3]<<24;let A=a0,B=b0,C=c0,D=d0;for(let i=0;i<64;i++){let F,g;if(i<16){F=(B&C)|(~B&D);g=i;}else if(i<32){F=(D&B)|(~D&C);g=(5*i+1)%16;}else if(i<48){F=B^C^D;g=(3*i+5)%16;}else{F=C^(B|~D);g=(7*i)%16;}F=(F+A+K[i]+M[g])|0;A=D;D=C;C=B;B=(B+rot(F,S[i]))|0;}a0=(a0+A)|0;b0=(b0+B)|0;c0=(c0+C)|0;d0=(d0+D)|0;}return[a0,b0,c0,d0].map(x=>{let o='';for(let i=0;i<4;i++)o+=('0'+((x>>(8*i))&255).toString(16)).slice(-2);return o;}).join('');}
+function sha256Bytes(msg){const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];let H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];const bytes=msg.slice();const bitLen=bytes.length*8;bytes.push(128);while(bytes.length%64!==56)bytes.push(0);for(let i=7;i>=0;i--)bytes.push(Math.floor(bitLen/Math.pow(2,8*i))%256);const rr=(x,n)=>(x>>>n)|(x<<(32-n));for(let off=0;off<bytes.length;off+=64){const w=[];for(let i=0;i<16;i++)w[i]=(bytes[off+i*4]<<24)|(bytes[off+i*4+1]<<16)|(bytes[off+i*4+2]<<8)|bytes[off+i*4+3];for(let i=16;i<64;i++){const s0=rr(w[i-15],7)^rr(w[i-15],18)^(w[i-15]>>>3);const s1=rr(w[i-2],17)^rr(w[i-2],19)^(w[i-2]>>>10);w[i]=(w[i-16]+s0+w[i-7]+s1)|0;}let[a,b,c,d,e,f,g,h]=H;for(let i=0;i<64;i++){const S1=rr(e,6)^rr(e,11)^rr(e,25);const ch=(e&f)^(~e&g);const t1=(h+S1+ch+K[i]+w[i])|0;const S0=rr(a,2)^rr(a,13)^rr(a,22);const maj=(a&b)^(a&c)^(b&c);const t2=(S0+maj)|0;h=g;g=f;f=e;e=(d+t1)|0;d=c;c=b;b=a;a=(t1+t2)|0;}H=[(H[0]+a)|0,(H[1]+b)|0,(H[2]+c)|0,(H[3]+d)|0,(H[4]+e)|0,(H[5]+f)|0,(H[6]+g)|0,(H[7]+h)|0];}const out=[];for(const x of H)for(let i=3;i>=0;i--)out.push((x>>(8*i))&255);return out;}
+function hmacSha256B64(keyStr,msgStr){let key=utf8Bytes(keyStr);if(key.length>64)key=sha256Bytes(key);while(key.length<64)key.push(0);const ipad=key.map(b=>b^0x36),opad=key.map(b=>b^0x5c);return b64EncodeBytes(sha256Bytes(opad.concat(sha256Bytes(ipad.concat(utf8Bytes(msgStr))))));}
+function randStr(n,chars){chars=chars||'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';let o='';for(let i=0;i<n;i++)o+=chars[Math.floor(Math.random()*chars.length)];return o;}
+function uuid(){return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16);});}
+async function openPlat(cookie,toUrl){
+  const resp=await httpFetch({url:'https://m.client.10010.com/mobileService/openPlatform/openPlatLineNew.htm?to_url='+encodeURIComponent(toUrl),method:'GET',headers:{'User-Agent':CONF.h5Ua,'Cookie':cookie},opts:{redirection:false}});
+  const loc=getHeader(resp.headers,'location')||'';
+  const ticket=(loc.match(/[?&]ticket=([^&]+)/)||[])[1]||'';
+  const type=(loc.match(/[?&]type=([^&]+)/)||[])[1]||'';
+  return ticket?{ticket:decodeURIComponent(ticket),type:decodeURIComponent(type),loc}:null;
+}
+// ========================= 天天领现金 =========================
+async function ttlxjFlow(acct,lines){
+  const t=await openPlat(acct.cookie,'https://epay.10010.com/ci-mps-st-web/ttlxj/');
+  if(!t){lines.push('⚠️ 天天领现金: 获取Ticket失败');return;}
+  let epayCookie='';
+  const post=async(url,body,extra)=>{
+    const r=await httpJson({url,method:'POST',headers:Object.assign({'User-Agent':CONF.h5Ua,'Content-Type':'application/json','Origin':'https://epay.10010.com','Referer':'https://epay.10010.com/ci-mps-st-web/ttlxj/','Cookie':epayCookie},extra||{}),body:typeof body==='string'?body:JSON.stringify(body||{})});
+    const sc=getHeader(r.resp.headers,'set-cookie');if(sc)epayCookie=mergeCookies(epayCookie,sc);
+    return r.data;
+  };
+  const auth=await post('https://epay.10010.com/woauth2/v2/authorize',{response_type:'rptid',client_id:'73b138fd-250c-4126-94e2-48cbcc8b9cbe',redirect_uri:'https://epay.10010.com/ci-mps-st-web/',login_hint:{credential_type:'st_ticket',credential:t.ticket,st_type:t.type,force_logout:true,source:'app_sjyyt'},device_info:{token_id:'chinaunicom-pro-'+Date.now()+'-'+randStr(13),trace_id:randStr(32)}});
+  const biz=JSON.stringify({bizChannelCode:'225',disriBiz:'party',unionSessionId:'',stType:'',stDesmobile:'',source:'',rptId:'',ticket:'',tongdunTokenId:'chinaunicom-'+randStr(32).toUpperCase(),xindunTokenId:randStr(32)});
+  let chk=await post('https://epay.10010.com/ps-pafs-auth-front/v1/auth/check',{},{bizchannelinfo:biz});
+  if(chk&&chk.code==='2101000100'&&chk.data&&chk.data.woauth_login_url){
+    const resp=await httpFetch({url:chk.data.woauth_login_url+'https://epay.10010.com/ci-mcss-party-web/clockIn/?bizFrom=225&bizChannelCode=225',method:'GET',headers:{'User-Agent':CONF.h5Ua,'Cookie':epayCookie},opts:{redirection:false}});
+    const sc=getHeader(resp.headers,'set-cookie');if(sc)epayCookie=mergeCookies(epayCookie,sc);
+    chk=await post('https://epay.10010.com/ps-pafs-auth-front/v1/auth/check',{},{bizchannelinfo:biz});
+  }
+  if(!chk||chk.code!=='0000'){lines.push('⚠️ 天天领现金: 授权失败('+(chk&&(chk.msg||chk.code)||'无响应')+')');return;}
+  const ai=(chk.data&&chk.data.authInfo)||{};
+  const heads={bizchannelinfo:biz,authinfo:JSON.stringify({mobile:'',sessionId:ai.sessionId||'',tokenId:ai.tokenId||'',userId:ai.userId||''})};
+  const info=await post('https://epay.10010.com/ci-mcss-party-front/v1/ttlxj/userDrawInfo',{},heads);
+  let msg='';
+  if(info&&info.code==='0000'){
+    const dow=(info.data||{}).dayOfWeek;
+    if(String((info.data||{})['day'+dow])==='1'){
+      const drawType=new Date().getDay()===0?'C':'B';
+      const dr=await httpJson({url:'https://epay.10010.com/ci-mcss-party-front/v1/ttlxj/unifyDrawNew',method:'POST',headers:Object.assign({'User-Agent':CONF.h5Ua,'Content-Type':'application/x-www-form-urlencoded','Cookie':epayCookie},heads),body:'drawType='+drawType+'&bizFrom=225&activityId=TTLXJ20210330'});
+      msg='打卡'+(dr.data&&dr.data.code==='0000'?'🎉 '+((dr.data.data||{}).prizeName||''):'失败('+(dr.data&&(dr.data.msg||dr.data.code)||'')+')');
+    }else msg='今日已打卡';
+  }
+  const av=await post('https://epay.10010.com/ci-mcss-party-front/v1/ttlxj/queryAvailable',{},heads);
+  if(av&&av.code==='0000'&&av.data)msg+=(msg?' | ':'')+'立减金 '+(Number(av.data.availableAmount||0)/100).toFixed(2)+'元';
+  lines.push('💵 天天领现金: '+(msg||'查询失败'));
+}
+// ========================= 联通祝福 =========================
+async function wocareFlow(acct,lines){
+  const mobile=extractAccountId(acct.cookie)||acct.id||'';
+  const t=await openPlat(acct.cookie,'https://wocare.unisk.cn/mbh/getToken?channelType=wocareMBHServiceLife1&homePage=home&duanlianjieabc=qAz2m');
+  if(!t){lines.push('⚠️ 联通祝福: 获取Ticket失败');return;}
+  const ts=()=>{const d=new Date();const p=n=>('0'+n).slice(-2);return ''+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+('00'+d.getMilliseconds()).slice(-3);};
+  const gtUrl='https://wocare.unisk.cn/mbh/getToken?channelType=wocareMBHServiceLife1&type=02&ticket='+encodeURIComponent(t.ticket)+'&version=android@11.0802&timestamp='+ts()+'&desmobile='+mobile+'&num=0&postage='+randStr(32)+'&homePage=home&duanlianjieabc=qAz2m&userNumber='+mobile;
+  const gt=await httpFetch({url:gtUrl,method:'GET',headers:{'User-Agent':CONF.h5Ua,'Cookie':acct.cookie},opts:{redirection:false}});
+  const loc=getHeader(gt.headers,'location')||'';
+  const sid=(loc.match(/[?&]sid=([^&]+)/)||loc.match(/[?&]uuid=([^&]+)/)||[])[1];
+  if(!sid){lines.push('⚠️ 联通祝福: 获取sid失败');return;}
+  const api=async(apiCode,req)=>{
+    const body={version:'1',apiCode,channelId:'beea1c7edf7c4989b2d3621c4255132f',transactionId:ts()+randStr(6,'0123456789'),timeStamp:ts(),messageContent:b64EncodeBytes(utf8Bytes(JSON.stringify(req)))};
+    const signStr=Object.keys(body).sort().map(k=>k+'='+body[k]).join('&')+'&sign=f4cd4ffeb5554586acf65ba7110534f5';
+    body.sign=md5hex(signStr);
+    const form=Object.keys(body).map(k=>k+'='+encodeURIComponent(body[k])).join('&');
+    const {data}=await httpJson({url:'https://wocare.unisk.cn/api/v1/'+apiCode,method:'POST',headers:{'User-Agent':CONF.h5Ua,'Content-Type':'application/x-www-form-urlencoded'},body:form});
+    if(data&&data.messageContent){try{const dec=JSON.parse(b64DecodeStr(data.messageContent));if(dec.data!==undefined)data.data=dec.data;if(dec.resultMsg)data.resultMsg=dec.resultMsg;if(dec.resultCode)data.resultCode=dec.resultCode;}catch(e){}}
+    return data;
+  };
+  const login=await api('loginmbh',{sid:decodeURIComponent(sid),channelType:'wocareMBHServiceLife1',apiCode:'loginmbh'});
+  if(!login||login.resultCode!=='0000'){lines.push('⚠️ 联通祝福: 登录失败('+(login&&(login.resultMsg||login.resultCode)||'')+')');return;}
+  const token=login.data&&login.data.token;
+  const acts=[{name:'星座配对',id:2},{name:'大转盘',id:3},{name:'盲盒抽奖',id:4}];
+  const out=[];
+  for(const act of acts){
+    if(timeLeft()<20000)break;
+    try{
+      const tl=await api('getDrawTask',{token,channelType:'wocareMBHServiceLife1',type:act.id,apiCode:'getDrawTask'});
+      const tasks=((tl&&tl.data)||{}).taskList||[];
+      let done=0;
+      for(const task of tasks.slice(0,6)){
+        if(String(task.taskStatus)==='0'||!task.taskStatus){
+          const c1=await api('completeTask',{token,channelType:'wocareMBHServiceLife1',task:task.id,taskStep:'1',type:act.id,apiCode:'completeTask'});
+          if(c1&&c1.resultCode==='0000'){await sleep(600);const c2=await api('completeTask',{token,channelType:'wocareMBHServiceLife1',task:task.id,taskStep:'4',type:act.id,apiCode:'completeTask'});if(c2&&c2.resultCode==='0000')done++;}
+        }
+      }
+      const init=await api('loadInit',{token,channelType:'wocareMBHServiceLife1',type:act.id,apiCode:'loadInit'});
+      const d=(init&&init.data)||{};let cnt=0;
+      if(act.id===2)cnt=(d.data&&d.data.isPartake)?0:1;else if(act.id===3)cnt=Number(d.raffleCountValue||0);else cnt=Number(d.mhRaffleCountValue||0);
+      cnt=Math.min(cnt,3);let prizes=[];
+      for(let i=0;i<cnt;i++){
+        await sleep(800);
+        const dr=await api('luckDraw',{token,channelType:'wocareMBHServiceLife1',zActiveModuleGroupId:d.zActiveModuleGroupId,type:act.id,apiCode:'luckDraw'});
+        const prize=dr&&dr.data&&dr.data.data&&dr.data.data.prize;
+        if(prize&&prize.prizeName)prizes.push(prize.prizeName);
+      }
+      out.push(act.name+(done?' 任务+'+done:'')+(cnt?' 抽'+cnt+(prizes.length?'('+prizes.join(',')+')':''):' 无次数'));
+    }catch(e){out.push(act.name+'异常');}
+  }
+  lines.push('🎁 联通祝福: '+out.join(' | '));
+}
+// ========================= 权益超市 =========================
+async function marketFlow(acct,lines){
+  const t=await openPlat(acct.cookie,'https://contact.bol.wo.cn/market');
+  if(!t){lines.push('⚠️ 权益超市: 获取Ticket失败');return;}
+  const ua='Dalvik/2.1.0 (Linux; U; Android 12; Mi 10 Pro MIUI/21.11.3);unicom{version:android@11.0802}';
+  const {data:login}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/auth/marketUnicomLogin?ticket='+encodeURIComponent(t.ticket),method:'POST',headers:{'User-Agent':ua},body:''});
+  const userToken=login&&login.code===200&&login.data;
+  if(!userToken){lines.push('⚠️ 权益超市: 登录失败('+(login&&(login.msg||login.code)||'')+')');return;}
+  const jwt=String(userToken).replace(/^Bearer /,'');
+  let loginId='';try{loginId=JSON.parse(b64DecodeStr(jwt.split('.')[1])).loginId||'';}catch(e){}
+  const heads={'User-Agent':ua,'Authorization':'Bearer '+jwt,'Content-Type':'application/json','X-Requested-With':'com.sinovatech.unicom.ui','Origin':'https://contact.bol.wo.cn','Referer':'https://contact.bol.wo.cn/'};
+  const out=[];
+  // 浇水
+  try{
+    const {data:st}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/promotion/activityTask/getMultiCycleProcess?activityId=13',method:'GET',headers:heads});
+    if(st&&st.code===200&&st.data){
+      const d=st.data;
+      if(Number(d.triggeredTime)>=Number(d.triggerTime))out.push('浇花已满待领🌟');
+      else if(String(d.createDate||'').slice(0,10)===todayStr())out.push('浇花 '+d.triggeredTime+'/'+d.triggerTime+' 今日已浇');
+      else{
+        const xbs='Y1mN8fNYktY0';const rts=String(Date.now());
+        const msg='td:433:tp'+xbs+'td:334:et'+loginId+'td:334:et'+rts+'td:334:et';
+        const sig=hmacSha256B64(String(loginId),msg);
+        const {data:wr}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/promotion/activityTaskShare/checkWatering?xbsosjl='+xbs+'&timeVerRan='+rts+'&diceid='+loginId,method:'POST',headers:Object.assign({},heads,{'X-Signature':sig}),body:'{}'});
+        out.push('浇花 '+(wr&&wr.code===200?'✅':'失败('+(wr&&(wr.msg||wr.code)||'')+')')+' '+d.triggeredTime+'/'+d.triggerTime);
+      }
+    }
+  }catch(e){}
+  // 浏览/分享任务
+  try{
+    const ecs=extractCookieVal(acct.cookie,'ecs_token');
+    const {data:tl}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/promotion/activityTask/getAllActivityTasks?activityId=12',method:'GET',headers:Object.assign({},heads,{'Cookie':'ecs_token='+ecs})});
+    const tasks=(tl&&tl.data&&tl.data.activityTaskUserDetailVOList)||[];
+    let done=0;
+    for(const task of tasks.slice(0,10)){
+      if(timeLeft()<20000)break;
+      const name=task.name||'';
+      if(/购买|秒杀/.test(name))continue;
+      if(Number(task.triggeredTime)>=Number(task.triggerTime))continue;
+      let path='';if(/浏览|查看/.test(name))path='checkView';else if(/分享/.test(name))path='checkShare';else continue;
+      const {data:r}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/promotion/activityTaskShare/'+path+'?checkKey='+encodeURIComponent(task.param1||''),method:'POST',headers:heads,body:'{}'});
+      if(r&&r.code===200)done++;
+      await sleep(700);
+    }
+    if(done)out.push('任务+'+done);
+  }catch(e){}
+  // 抽奖
+  try{
+    const sigHeads=(qs)=>{
+      const nonce=uuid();const secret=md5hex('al:ak:'+loginId);
+      const signature=hmacSha256B64(secret,loginId+secret+nonce+qs+'{}');
+      return {'X-User-Id':loginId,'X-Nonce':nonce,'X-Timestamp':String(Date.now()),'X-Signature':signature};
+    };
+    const qs='id=12&channel=unicomTab&timeVerRan='+Date.now();
+    const {data:cnt}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/promotion/home/raffleActivity/getUserRaffleCountExt?'+qs,method:'POST',headers:Object.assign({},heads,sigHeads(qs)),body:'{}'});
+    let n=0;if(cnt&&cnt.code===200)n=Number((cnt.data&&cnt.data.raffleCount)||cnt.data||0);
+    if(n>0){
+      let prizes=[];
+      for(let i=0;i<Math.min(n,3);i++){
+        const qs2='id=12&channel=unicomTab&timeVerRan='+Date.now();
+        const {data:dr}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/promotion/home/raffleActivity/userRaffle?'+qs2,method:'POST',headers:Object.assign({},heads,sigHeads(qs2)),body:'{}'});
+        if(dr&&dr.code===200&&dr.data&&dr.data.prizesName)prizes.push(dr.data.prizesName);else break;
+        await sleep(1000);
+      }
+      out.push('抽奖'+Math.min(n,3)+(prizes.length?'('+prizes.join(',')+')':''));
+    }else out.push('抽奖无次数');
+  }catch(e){}
+  lines.push('🛒 权益超市: '+(out.join(' | ')||'已检查'));
+}
+
 // ========================= Module 4: 通通乡村 =========================
 async function ttVillageLogin(unicomCookie) {
   let epayCookie = '';
@@ -1002,6 +1175,9 @@ async function cronMain() {
       try { if(timeLeft()>20000) await dailyTasksFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 每日任务异常: ' + errStr(e)); }
       try { if(timeLeft()>30000) await taskCenterFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 任务中心异常: ' + errStr(e)); }
       try { if(timeLeft()>25000) await redPacketFlow(acct.cookie, acctLines); } catch (e) {}
+      try { if(timeLeft()>40000) await ttlxjFlow(acct, acctLines); } catch (e) { acctLines.push('⚠️ 天天领现金异常: ' + errStr(e)); }
+      try { if(timeLeft()>35000) await wocareFlow(acct, acctLines); } catch (e) { acctLines.push('⚠️ 联通祝福异常: ' + errStr(e)); }
+      try { if(timeLeft()>30000) await marketFlow(acct, acctLines); } catch (e) { acctLines.push('⚠️ 权益超市异常: ' + errStr(e)); }
       try { if(timeLeft()>25000) await ttVillageFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 通通乡村异常: ' + errStr(e)); }
     }
 
@@ -1023,7 +1199,7 @@ async function cronMain() {
 if ((typeof $request !== 'undefined' && $request) || (typeof $response !== 'undefined' && $response)) {
   hookMain();
 } else if (typeof $prefs !== 'undefined' && typeof $task !== 'undefined') {
-  setTimeout(()=>{console.log('[unicom10010] watchdog timeout, done');doneOnce();},105000);
+  setTimeout(()=>{console.log('[unicom10010] watchdog timeout, done');doneOnce();},155000);
   cronMain().catch(e => {
     console.log('[unicom10010] fatal: ' + (e && e.stack ? e.stack : errStr(e)));
     if (typeof $notify === 'function') {
