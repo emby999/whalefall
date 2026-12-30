@@ -1,15 +1,17 @@
 //2026/12/21
+// v1.2.3 鲸落审计: 网页 Cookie 里 token 轮换时同步更新 st.token(此前只在无 token 时写,轮换后打卡用旧 token);
+// 交叉写果园凭证须含 PDDAccessToken 才写(此前无 token 的残缺 Cookie 也覆盖果园凭证);异常格式化避免 [object Object];去掉 require-devices
 /*
 @Name：拼多多打卡（自动获取 CK）
 @Author：TG@ZenMoFiShi
-@Version：1.2.2
+@Version：1.2.3
 [rewrite_local]
-^https:\/\/m\.pinduoduo\.net\/ url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/pdddk.js?v=1.2.2
-^https:\/\/api\.pinduoduo\.com\/api\/ url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/pdddk.js?v=1.2.2
-^https:\/\/mobile\.yangkeduo\.com\/ url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/pdddk.js?v=1.2.2
+^https:\/\/m\.pinduoduo\.net\/ url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/pdddk.js?v=1.2.3
+^https:\/\/api\.pinduoduo\.com\/api\/ url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/pdddk.js?v=1.2.3
+^https:\/\/mobile\.yangkeduo\.com\/ url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/pdddk.js?v=1.2.3
 
 [task_local]
-18 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/pdddk.js?v=1.2.2, tag=拼多多打卡, require-devices=18784FD7C73A, enabled=true
+18 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/pdddk.js?v=1.2.3, tag=拼多多打卡, enabled=true
 
 [MITM]
 hostname = m.pinduoduo.net, api.pinduoduo.com, mobile.yangkeduo.com
@@ -53,7 +55,12 @@ function pddLog(text) {
 }
 
 function pddError(err) {
-    return (err && (err.message || err.error)) || String(err || "未知错误");
+    if (!err) return "未知错误";
+    if (typeof err === "string") return err;
+    if (err.message) return String(err.message);
+    if (err.error) return typeof err.error === "string" ? err.error : pddError(err.error);
+    try { const j = JSON.stringify(err); if (j && j !== "{}") return j; } catch (e) {}
+    return "未知错误";
 }
 
 function pddSleep(ms) {
@@ -154,7 +161,7 @@ function pddCaptureRequest(req) {
             st.cookies.PDDAccessToken = hdrToken;
             dirty = true;
         }
-    } else if (!oldToken && web.PDDAccessToken) {
+    } else if (web.PDDAccessToken && web.PDDAccessToken !== oldToken) {
         st.token = web.PDDAccessToken;
         dirty = true;
     }
@@ -227,9 +234,9 @@ function pddCaptureRequest(req) {
         const srcMap = Object.assign({}, st.apiCookies || {}, st.cookies || {});
         Object.keys(srcMap).forEach(k => { if (srcMap[k] && manorMap[k] !== srcMap[k]) { manorMap[k] = srcMap[k]; manorDirty = true; } });
         if (st.token && manorMap.PDDAccessToken !== st.token) { manorMap.PDDAccessToken = st.token; manorDirty = true; }
-        if (manorDirty && Object.keys(manorMap).length) {
+        if (manorDirty && manorMap.PDDAccessToken) {
             $prefs.setValueForKey(pddCookieLine(manorMap), 'pdd_manor_cookie');
-            if (manorMap.PDDAccessToken) $prefs.setValueForKey(manorMap.PDDAccessToken, 'ddgyck');
+            $prefs.setValueForKey(manorMap.PDDAccessToken, 'ddgyck');
             if (manorMap.PDDAccessToken !== manorPrevToken) {
                 pddLog('果园凭证已同步保存');
                 $notify('拼多多果园凭证', '已更新凭证', 'Cookie (' + Object.keys(manorMap).length + ' 项) 已保存');
