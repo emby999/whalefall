@@ -4,11 +4,11 @@
 @Author：TG@ZenMoFiShi
 @Version：1.0.1
 [rewrite_local]
-^https:\/\/api\.wetalkapp\.com\/app\/(queryBalanceAndBonus|getProfile|getInviteCode|queryInviteInfo) url script-request-header https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/wetalk.js?v=1.0.1
-^https:\/\/api\.wetalkapp\.com\/app\/getInviteCode url script-response-body https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/wetalk.js?v=1.0.1
+^https:\/\/api\.wetalkapp\.com\/app\/(queryBalanceAndBonus|getProfile|getInviteCode|queryInviteInfo) url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.1
+^https:\/\/api\.wetalkapp\.com\/app\/getInviteCode url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.1
 
 [task_local]
-55 8 * * * https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/wetalk.js?v=1.0.1, tag=WeTalk签到与5次视频, require-devices=18784FD7C73A, enabled=true
+55 8 * * * https://raw.githubusercontent.com/emby999/whalefall/main/wetalk.js?v=1.0.1, tag=WeTalk签到与5次视频, require-devices=18784FD7C73A, enabled=true
 
 [MITM]
 hostname = api.wetalkapp.com
