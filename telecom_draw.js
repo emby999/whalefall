@@ -5644,7 +5644,7 @@ return {
 })();
 
 
-const SCRIPT_VERSION = 'v2.2.0';
+const SCRIPT_VERSION = 'v2.2.1';
 // ==================== 业务常量与配置 ====================
 const STORAGE_KEYS = {
   SESSION_KEY: 'telecom_draw_session_key',
@@ -5830,7 +5830,7 @@ async function executeAllLotteryTasks(triggerSource = '定时调度') {
   try { welfare = JSON.parse($.read(STORAGE_KEYS.WELFARE_AUTH) || 'null'); } catch(e) {}
   let rights = {};
   try { rights = JSON.parse($.read('telecom_rights_auth') || '{}'); } catch(e) {}
-  const phone = $.read(STORAGE_KEYS.PRODUCT_NO) || (welfare && (welfare.productNo || welfare.phone)) || '';
+  const phone = $.read(STORAGE_KEYS.PRODUCT_NO) || rights.phone || rights.productNo || (welfare && (welfare.productNo || welfare.phone)) || '';
   const ctx = { phone, bearer: $.read(STORAGE_KEYS.BEARER) || '', welfare, sign: rights.sign || '' };
   $.log('[dx] 抓参模式 sessionKey=' + ($.read(STORAGE_KEYS.SESSION_KEY) ? '有' : '无') + ' sign=' + (ctx.sign ? '有' : '无') + ' bearer=' + (ctx.bearer ? '有' : '无') + ' 天天有礼=' + (welfare && welfare.sessionKey ? '有' : '无'));
   await executeForAccount(triggerSource, $.read(STORAGE_KEYS.SESSION_KEY), phone, ctx);
@@ -6496,16 +6496,17 @@ async function queryEquityCoinBalance(sessionKey, productNo) {
 
 function maskPhone(p){ return String(p||'').replace(/(\d{3})\d{4}(\d{4})/,'$1****$2'); }
 function probePath(url){ try{ const u=new URL(url); return u.host+u.pathname; }catch(e){ return String(url||'').split('?')[0]; } }
-function probeLog(method, url, status, t0, err){
+function probeLog(method, url, status, t0, err, body){
   $.log('[probe] '+method+' '+probePath(url)+' -> '+(err?('ERR '+errText(err)):status)+' '+(Date.now()-t0)+'ms');
+  if (Number(status)>=400) $.log('[probe] 响应原文 '+probePath(url)+' '+String(body||'').slice(0,500));
 }
 function maskCred(v){ v=String(v||''); return v?('有 len='+v.length+' '+v.slice(0,4)+'***'):'无'; }
 function httpReq(method, url, headers, body){
   const opt = {url, headers:headers||{}, body};
   const t0=Date.now(); let p;
-  if ($.isQuanX) p = $task.fetch({url, method, headers:opt.headers, body}).then(r=>{probeLog(method,url,(r&&(r.statusCode||r.status))||'?',t0);return r&&r.body;});
-  else if ($.isLoon || $.isSurge) p = new Promise((res,rej)=>{ const fn = method==='GET'?$httpClient.get:$httpClient.post; fn(opt,(e,r,b)=>{ if(e){probeLog(method,url,'',t0,e);rej(e);} else {probeLog(method,url,(r&&r.status)||'?',t0);res(b);} }); });
-  else p = fetch(url,{method,headers:opt.headers,body}).then(r=>{probeLog(method,url,r.status,t0);return r.text();});
+  if ($.isQuanX) p = $task.fetch({url, method, headers:opt.headers, body}).then(r=>{probeLog(method,url,(r&&(r.statusCode||r.status))||'?',t0,null,r&&r.body);return r&&r.body;});
+  else if ($.isLoon || $.isSurge) p = new Promise((res,rej)=>{ const fn = method==='GET'?$httpClient.get:$httpClient.post; fn(opt,(e,r,b)=>{ if(e){probeLog(method,url,'',t0,e);rej(e);} else {probeLog(method,url,(r&&r.status)||'?',t0,null,b);res(b);} }); });
+  else p = fetch(url,{method,headers:opt.headers,body}).then(async r=>{const tx=await r.text();probeLog(method,url,r.status,t0,null,tx);return tx;});
   return Promise.race([p, new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout 15s '+url.split('/')[2])),15000))])
     .then(txt=>{ try{return JSON.parse(txt);}catch(e){return txt;} })
     .catch(e=>{ if(String(errText(e)).indexOf('timeout')===0) probeLog(method,url,'',t0,e); throw e; });
@@ -6556,9 +6557,13 @@ async function runJindouTasks(phone, ctx) {
   let auth={}; try{auth=JSON.parse($.read('telecom_rights_auth')||'{}');}catch(e){}
   const sign=(ctx&&ctx.sign)||auth.sign||''; const cookie=auth.cookie||'';
   if(!sign) return {name:'金豆签到任务',status:'完成',details:'未抓到 sign，打开电信 App 金豆页抓参',isWinning:false};
+  phone = phone || auth.phone || auth.productNo || (ctx&&ctx.welfare&&(ctx.welfare.phone||ctx.welfare.productNo)) || '';
+  if(!/^1[3-9]\d{9}$/.test(String(phone||''))) { $.log('[probe] 金豆缺手机号 sign='+maskCred(sign)+'，phone 为空是 sign/getCoinInfo 500 的原因，跳过金豆请求'); return {name:'金豆签到任务',status:'完成',details:'sign 已抓到但缺手机号，刷新重写后打开电信 App 首页/金豆页抓手机号再跑',isWinning:false}; }
+  $.log('[probe] 金豆参数 phone='+maskPhone(phone)+' sign='+maskCred(sign)+' cookie='+maskCred(cookie));
   const lines=[];
   // 签到
   const sr=await jtPost('webSign/sign',{encode:CryptoKit.aesEcbHex(JSON.stringify({phone:phone,date:Date.now()}),'34d7cb0bcdf07523')},sign,cookie);
+  $.log('[probe] 金豆签到响应 '+JSON.stringify(sr||{}).slice(0,300));
   lines.push('签到:'+((sr&&sr.data&&(sr.data.coin||sr.data.goldCoin||sr.data.prizeName))||(sr&&sr.msg)||(sr&&sr.code==='0'?'成功':'已签/完成')));
   // 连签/累签
   for (const [path,key,days,label] of [['api/home/userStatusInfo','signDay',['7'],'连签'],['webSign/continueSignDays','continueSignDays',['15','28'],'累签']]) {
@@ -6737,23 +6742,23 @@ function Env(name) {
 
   this.httpPost = opt => {
     const t0 = Date.now();
-    const plog = (status, err) => { try{ probeLog('POST', opt.url, status, t0, err); }catch(e){} };
+    const plog = (status, err, body) => { try{ probeLog('POST', opt.url, status, t0, err, body); }catch(e){} };
     return new Promise((resolve, reject) => {
       if (this.isLoon || this.isSurge) {
         $httpClient.post(opt, (err, resp, body) => {
           if (err) { plog('', err); reject(err); }
-          else { plog((resp && resp.status) || '?'); resolve(body); }
+          else { plog((resp && resp.status) || '?', null, body); resolve(body); }
         });
       } else if (this.isQuanX) {
         $task.fetch({ url: opt.url, method: 'POST', headers: opt.headers || {}, body: opt.body })
-          .then(resp => { plog((resp && (resp.statusCode || resp.status)) || '?'); resolve(resp && resp.body); })
+          .then(resp => { plog((resp && (resp.statusCode || resp.status)) || '?', null, resp && resp.body); resolve(resp && resp.body); })
           .catch(err => { plog('', err); reject(new Error(errText(err))); });
       } else if (this.isNode) {
         fetch(opt.url, {
           method: 'POST',
           headers: opt.headers,
           body: opt.body
-        }).then(r => { plog(r.status); return r.text(); }).then(resolve).catch(e => { plog('', e); reject(e); });
+        }).then(async r => { const tx=await r.text(); plog(r.status,null,tx); return tx; }).then(resolve).catch(e => { plog('', e); reject(e); });
       }
     });
   };
