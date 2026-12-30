@@ -1,5 +1,6 @@
 /**
- * 拼多多多多果园 (App/微信小程序版) —— Quantumult X 双模式脚本 v1.0.11
+ * 拼多多多多果园 (App/微信小程序版) —— Quantumult X 双模式脚本 v1.0.12
+ * v1.0.12: cron 启动打印版本号（绕 QX 旧脚本缓存，日志可确认实际版本）
  * v1.0.11: 水滴瓶排除 user_manor_info.water_amount（当前水滴）误报，探针打印 mission_list 明日到期项全部字段定位水滴瓶 mission
  * v1.0.10: 水滴瓶探测扩大到整个 window.rawData，字段名单扩充，探针日志打印顶层键/关键词路径/被拒候选
  * v1.0.8: 交叉抓参同时写 Loon 打卡状态键 pdd_loon_state_v1，cron 兜底也读它
@@ -36,6 +37,8 @@ const CONF = {
   delayScale: 1,
   browseTimeBudgetMs: 18000,
 };
+
+const SCRIPT_VERSION = 'v1.0.12';
 
 const K = {
   cookie: 'pdd_manor_cookie',
@@ -1097,7 +1100,7 @@ function hookMain() {
 
 // ========================= 定时任务模式 =========================
 async function cronMain() {
-  console.log('[pdd_manor] cron start ' + todayStr());
+  console.log('[pdd_manor] cron start ' + todayStr() + ' version=' + SCRIPT_VERSION);
   let cookie = (pget(K.cookie) || '').trim();
   if (!cookie) {
     let fallback = (pget('pdd_access_token') || pget(K.legacyToken) || '').trim();
