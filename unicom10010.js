@@ -1,6 +1,6 @@
 /**
  * 中国联通(10010) 每日签到 + 月签礼 + 签到任务 + 通通乡村 —— Quantumult X 双模式脚本
- * 版本: v1.1.6（2026-12-30：探针日志/祝福域名下线判定/权益超市登录code，参考 aliezencore/qingLongScripts china-unicom）
+ * 版本: v1.1.7（2026-12-30：清理探针日志，浇花活动结束不报失败，参考 aliezencore/qingLongScripts china-unicom）
  *
  * 用法见同目录 unicom10010.README.md / unicom10010.conf
  *
@@ -11,7 +11,7 @@
  * 定时执行无静默跳过门禁：每次定时触发或手动运行都会完整执行、打印 [unicom10010] 日志并发送 $notify 通知。
  */
 
-const SCRIPT_VERSION='v1.1.6';
+const SCRIPT_VERSION='v1.1.7';
 const CONF = {
   h5Ua:
     'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 ' +
@@ -353,15 +353,12 @@ function upsertAccount(patch) {
 }
 
 // ========================= HTTP 请求封装 =========================
-function probeTag(url){try{const u=new URL(url);return u.host+u.pathname;}catch(e){return String(url||'').slice(0,80);}}
 function httpFetch(opts) {
   const ms=Math.max(3000,Math.min(12000,timeLeft()-1000));
-  const tag=probeTag(opts.url);const t0=Date.now();
   return Promise.race([
     $task.fetch(opts),
-    sleep(ms).then(()=>{throw new Error('请求超时 '+ms+'ms: '+tag);})
-  ]).then(r=>{console.log('[probe] '+(opts.method||'GET')+' '+tag+' -> '+(r&&(r.statusCode||r.status)||'?')+' '+(Date.now()-t0)+'ms');return r;})
-    .catch(e=>{console.log('[probe] '+(opts.method||'GET')+' '+tag+' -> ERR '+(Date.now()-t0)+'ms '+errStr(e));throw e;});
+    sleep(ms).then(()=>{throw new Error('请求超时 '+ms+'ms');})
+  ]);
 }
 
 async function httpJson(opts) {
@@ -677,9 +674,9 @@ async function ttlxjFlow(acct,lines){
     const authR=await httpJson({url:'https://epay.10010.com/woauth2/v2/authorize',method:'POST',headers:{'User-Agent':CONF.h5Ua,'Content-Type':'application/json','Origin':'https://epay.10010.com','Referer':t.loc||'https://epay.10010.com/ci-mps-st-web/ttlxj/','Cookie':epayCookie},body:JSON.stringify({response_type:'rptid',client_id:'73b138fd-250c-4126-94e2-48cbcc8b9cbe',redirect_uri:'https://epay.10010.com/ci-mps-st-web/',login_hint:{credential_type:'st_ticket',credential:t.ticket,st_type:t.type,force_logout:true,source:'app_sjyyt'},device_info:{token_id:'chinaunicom-pro-'+Date.now()+'-'+randStr(13),trace_id:randStr(32)}})});
     const asc=getHeader(authR.resp.headers,'set-cookie');if(asc)epayCookie=mergeCookies(epayCookie,asc);
     steps.push('authorize:'+(authR.resp&&authR.resp.statusCode||'?')+'/'+((authR.data&&(authR.data.code||authR.data.rptid))?'ok':'-'));
-    console.log('[unicom10010] ttlxj '+steps[steps.length-1]);
+    
     let chk=await post('https://epay.10010.com/ps-pafs-auth-front/v1/auth/check',{},{bizchannelinfo:biz()});
-    steps.push('check:'+(chk&&chk.code||'无响应'));console.log('[unicom10010] ttlxj '+steps[steps.length-1]);
+    steps.push('check:'+(chk&&chk.code||'无响应'));
     for(let hop=0;hop<3&&chk&&chk.code==='2101000100'&&chk.data&&chk.data.woauth_login_url;hop++){
       const resp=await httpFetch({url:chk.data.woauth_login_url+'https://epay.10010.com/ci-mcss-party-web/clockIn/?bizFrom=225&bizChannelCode=225',method:'GET',headers:{'User-Agent':CONF.h5Ua,'Cookie':epayCookie},opts:{redirection:false}});
       const sc=getHeader(resp.headers,'set-cookie');if(sc)epayCookie=mergeCookies(epayCookie,sc);
@@ -688,7 +685,7 @@ async function ttlxjFlow(acct,lines){
       steps.push('login:'+(resp.statusCode||'?')+'/rptid='+(rptId?'有':'无'));
       chk=await post('https://epay.10010.com/ps-pafs-auth-front/v1/auth/check',{},{bizchannelinfo:biz()});
       steps.push('check'+(hop+2)+':'+(chk&&chk.code||'无响应'));
-      console.log('[unicom10010] ttlxj '+steps.join(' '));
+      
     }
     if(!chk||chk.code!=='0000'){lastMsg='授权失败('+(chk&&(chk.msg||chk.code)||'无响应')+')['+steps.join(' ')+']';await sleep(1500);continue;}
     const ai=(chk.data&&chk.data.authInfo)||{};
@@ -716,17 +713,17 @@ async function marketFlow(acct,lines){
   if(!t){lines.push('⚠️ 权益超市: 获取Ticket失败');return;}
   const ua='Dalvik/2.1.0 (Linux; U; Android 12; Mi 10 Pro MIUI/21.11.3);unicom{version:android@11.0802}';
   let login=null,userToken=null;
-  for(let i=0;i<3&&!userToken;i++){const r=await httpJson({url:'https://backward.bol.wo.cn/prod-api/auth/marketUnicomLogin?ticket='+encodeURIComponent(t.ticket),method:'POST',headers:{'User-Agent':ua,'Connection':'Keep-Alive'},body:''});login=r.data;console.log('[probe] 权益超市登录 attempt='+(i+1)+' http='+(r.resp&&(r.resp.statusCode||r.resp.status)||'?')+' code='+(login&&login.code)+' msg='+(login&&login.msg||'')+' tokenLen='+String((login&&login.data)||'').length);const _d=login&&login.data;userToken=login&&login.code===200&&(_d&&typeof _d==='object'?(_d.token||_d.accessToken||_d.userToken||_d.jwt||_d.Authorization||''): _d);console.log('[probe] 权益超市login.data keys='+(_d&&typeof _d==='object'?Object.keys(_d).join(','):typeof _d)+' tokenLen='+String(userToken||'').length);if(!userToken&&i<2)await sleep(2000);}
+  for(let i=0;i<3&&!userToken;i++){const r=await httpJson({url:'https://backward.bol.wo.cn/prod-api/auth/marketUnicomLogin?ticket='+encodeURIComponent(t.ticket),method:'POST',headers:{'User-Agent':ua,'Connection':'Keep-Alive'},body:''});login=r.data;const _d=login&&login.data;userToken=login&&login.code===200&&(_d&&typeof _d==='object'?(_d.token||_d.accessToken||_d.userToken||_d.jwt||_d.Authorization||''): _d);if(!userToken&&i<2)await sleep(2000);}
   if(!userToken){lines.push('⚠️ 权益超市: 登录失败(code='+(login&&login.code)+' '+(login&&login.msg||'')+')');return;}
   const jwt=String(userToken).replace(/^Bearer /,'');
   let loginId='';try{loginId=JSON.parse(b64DecodeStr(jwt.split('.')[1])).loginId||'';}catch(e){}
   const ecs0=extractCookieVal(acct.cookie,'ecs_token');
   const heads={'User-Agent':ua,'Authorization':'Bearer '+jwt,'Content-Type':'application/json','X-Requested-With':'com.sinovatech.unicom.ui'};
-  const out=[];out.push('登录code=200 loginId='+(loginId?'有':'无'));
+  const out=[];
   // 浇水
   try{
     const {data:st}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/promotion/activityTask/getMultiCycleProcess?activityId=13',method:'GET',headers:heads});
-    console.log('[probe] 浇花状态响应 '+JSON.stringify(st).slice(0,300));if(!st||st.code!==200)out.push('浇花查询失败('+(st&&(st.msg||st.code)||'无响应')+')');
+    if(!st||st.code!==200){const _m=String((st&&st.msg)||'');out.push(/已结束|活动结束/.test(_m)?'浇花活动已结束':'浇花查询失败('+(_m||(st&&st.code)||'无响应')+')');}
     else if(st.data){
       const d=st.data;
       if(Number(d.triggeredTime)>=Number(d.triggerTime))out.push('浇花已满待领🌟');
@@ -767,7 +764,7 @@ async function marketFlow(acct,lines){
     };
     const qs='id=12&channel=unicomTab&timeVerRan='+Date.now();
     const {data:cnt}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/promotion/home/raffleActivity/getUserRaffleCountExt?'+qs,method:'POST',headers:Object.assign({},heads,sigHeads(qs),{'Referer':'https://contact.bol.wo.cn/market','Origin':'https://contact.bol.wo.cn'}),body:'{}'});
-    console.log('[probe] 抽奖次数响应 '+JSON.stringify(cnt).slice(0,300));let n=0;if(cnt&&cnt.code===200)n=Number((cnt.data&&cnt.data.raffleCount)||cnt.data||0);else out.push('抽奖次数查询失败('+(cnt&&(cnt.msg||cnt.code)||'无响应')+')');
+    let n=0;if(cnt&&cnt.code===200)n=Number((cnt.data&&cnt.data.raffleCount)||cnt.data||0);else out.push('抽奖次数查询失败('+(cnt&&(cnt.msg||cnt.code)||'无响应')+')');
     if(n>0){
       let prizes=[];
       for(let i=0;i<Math.min(n,3);i++){
@@ -788,12 +785,12 @@ async function wostoreFlow(acct,lines){
   const t=await openPlat(acct.cookie,'https://h5forphone.wostore.cn/cloudPhone/dialogCloudPhone.html?channel_id=ST-Zujian001-gs&cp_id=91002997');
   if(!t){lines.push('☁️ 沃云手机: 获取Ticket失败');return;}
   const r1=await httpJson({url:'https://member.zlhz.wostore.cn/wcy_member/yunPhone/h5Awake/businessHall',method:'POST',headers:{'User-Agent':CONF.h5Ua,'Content-Type':'application/json','Origin':'https://h5forphone.wostore.cn'},body:JSON.stringify({cpId:'91002997',channelId:'ST-Zujian001-gs',ticket:t.ticket,env:'prod',transId:'S2ndpage1235+开福袋！+F1+CJDD00D0001+iphone_c@12.0801',qkActId:null})});
-  console.log('[probe] 沃云businessHall code='+(r1.data&&r1.data.code)+' msg='+(r1.data&&r1.data.msg||'')+' dataKeys='+((r1.data&&r1.data.data&&typeof r1.data.data==='object')?Object.keys(r1.data.data).join(','):typeof (r1.data&&r1.data.data)));const redirect=(r1.data&&r1.data.data&&r1.data.data.url)||'';
+  const redirect=(r1.data&&r1.data.data&&r1.data.data.url)||'';
   const m=redirect.match(/(?:token|accessToken|ticket|code)=([^&]+)/)||(r1.data&&r1.data.data&&(r1.data.data.token||r1.data.data.accessToken)?[null,r1.data.data.token||r1.data.data.accessToken]:null);
   if(!r1.data||(String(r1.data.code)!=='0'&&String(r1.data.code)!=='200')){lines.push('☁️ 沃云手机: 登录失败('+(r1.data&&(r1.data.msg||r1.data.code)||'无响应')+')');return;}
   const first=m?decodeURIComponent(m[1]):t.ticket;
   const r2=await httpJson({url:'https://uphone.wostore.cn/h5api/activity-service/user/login',method:'POST',headers:{'User-Agent':CONF.h5Ua,'Content-Type':'application/json','Origin':'https://uphone.wostore.cn','X-USR-TOKEN':first},body:JSON.stringify({identityType:'cloudPhoneLogin',code:first,channelId:'ST-Zujian001-gs',activityId:'Lottery_251201',device:'device'})});
-  console.log('[probe] 沃云login code='+(r2.data&&r2.data.code)+' msg='+(r2.data&&r2.data.msg||'')+' dataKeys='+((r2.data&&r2.data.data&&typeof r2.data.data==='object')?Object.keys(r2.data.data).join(','):typeof (r2.data&&r2.data.data)));const ut=r2.data&&String(r2.data.code)==='200'&&r2.data.data&&(r2.data.data.token||r2.data.data.accessToken);
+  const ut=r2.data&&String(r2.data.code)==='200'&&r2.data.data&&(r2.data.data.token||r2.data.data.accessToken);
   if(!ut){lines.push('☁️ 沃云手机: '+(!m?'未开通业务，跳过（开通后自动跑）':'登录失败('+(r2.data&&(r2.data.msg||r2.data.code)||'无响应')+')'));return;}
   const heads={'User-Agent':CONF.h5Ua,'Content-Type':'application/json','Origin':'https://uphone.wostore.cn','X-USR-TOKEN':ut};
   const out=[];
@@ -1167,8 +1164,7 @@ async function cronMain() {
     }
 
     if (signinOk) {
-      console.log('[unicom10010] signin done, left='+timeLeft());
-      try { if(timeLeft()>20000) await monthSignFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 月签礼异常: ' + errStr(e)); }
+            try { if(timeLeft()>20000) await monthSignFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 月签礼异常: ' + errStr(e)); }
       try { if(timeLeft()>20000) await dailyTasksFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 每日任务异常: ' + errStr(e)); }
       try { if(timeLeft()>30000) await taskCenterFlow(acct.cookie, acctLines); } catch (e) { acctLines.push('⚠️ 任务中心异常: ' + errStr(e)); }
       try { if(timeLeft()>25000) await redPacketFlow(acct.cookie, acctLines); } catch (e) {}
