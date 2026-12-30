@@ -1,6 +1,6 @@
 /**
  * 中国联通(10010) 每日签到 + 月签礼 + 签到任务 + 通通乡村 —— Quantumult X 双模式脚本
- * 版本: v1.1.3（2026-12-30：权益超市ecs_token认证/沃云token提取，参考 aliezencore/qingLongScripts china-unicom）
+ * 版本: v1.1.4（2026-12-30：权益超市按上游请求头/沃云home兜底，参考 aliezencore/qingLongScripts china-unicom）
  *
  * 用法见同目录 unicom10010.README.md / unicom10010.conf
  *
@@ -763,13 +763,13 @@ async function marketFlow(acct,lines){
   const t=await openPlat(acct.cookie,'https://contact.bol.wo.cn/market');
   if(!t){lines.push('⚠️ 权益超市: 获取Ticket失败');return;}
   const ua='Dalvik/2.1.0 (Linux; U; Android 12; Mi 10 Pro MIUI/21.11.3);unicom{version:android@11.0802}';
-  const {data:login}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/auth/marketUnicomLogin?ticket='+encodeURIComponent(t.ticket),method:'POST',headers:{'User-Agent':ua},body:''});
-  const userToken=login&&login.code===200&&login.data;
+  let login=null,userToken=null;
+  for(let i=0;i<3&&!userToken;i++){const r=await httpJson({url:'https://backward.bol.wo.cn/prod-api/auth/marketUnicomLogin?ticket='+encodeURIComponent(t.ticket),method:'POST',headers:{'User-Agent':ua,'Connection':'Keep-Alive'},body:''});login=r.data;userToken=login&&login.code===200&&login.data;if(!userToken&&i<2)await sleep(2000);}
   if(!userToken){lines.push('⚠️ 权益超市: 登录失败('+(login&&(login.msg||login.code)||'')+')');return;}
   const jwt=String(userToken).replace(/^Bearer /,'');
   let loginId='';try{loginId=JSON.parse(b64DecodeStr(jwt.split('.')[1])).loginId||'';}catch(e){}
   const ecs0=extractCookieVal(acct.cookie,'ecs_token');
-  const heads={'User-Agent':ua,'Authorization':'Bearer '+jwt,'Content-Type':'application/json','X-Requested-With':'com.sinovatech.unicom.ui','Origin':'https://contact.bol.wo.cn','Referer':'https://contact.bol.wo.cn/','Cookie':'ecs_token='+ecs0};
+  const heads={'User-Agent':ua,'Authorization':'Bearer '+jwt,'Content-Type':'application/json','X-Requested-With':'com.sinovatech.unicom.ui'};
   const out=[];
   // 浇水
   try{
@@ -791,7 +791,7 @@ async function marketFlow(acct,lines){
   // 浏览/分享任务
   try{
     const ecs=extractCookieVal(acct.cookie,'ecs_token');
-    const {data:tl}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/promotion/activityTask/getAllActivityTasks?activityId=12',method:'GET',headers:Object.assign({},heads,{'Cookie':'ecs_token='+ecs})});
+    const {data:tl}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/promotion/activityTask/getAllActivityTasks?activityId=12',method:'GET',headers:Object.assign({},heads,{'Origin':'https://contact.bol.wo.cn','Referer':'https://contact.bol.wo.cn/','Cookie':'ecs_token='+ecs})});
     const tasks=(tl&&tl.data&&tl.data.activityTaskUserDetailVOList)||[];
     let done=0;
     for(const task of tasks.slice(0,10)){
@@ -814,13 +814,13 @@ async function marketFlow(acct,lines){
       return {'X-User-Id':loginId,'X-Nonce':nonce,'X-Timestamp':String(Date.now()),'X-Signature':signature};
     };
     const qs='id=12&channel=unicomTab&timeVerRan='+Date.now();
-    const {data:cnt}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/promotion/home/raffleActivity/getUserRaffleCountExt?'+qs,method:'POST',headers:Object.assign({},heads,sigHeads(qs)),body:'{}'});
+    const {data:cnt}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/promotion/home/raffleActivity/getUserRaffleCountExt?'+qs,method:'POST',headers:Object.assign({},heads,sigHeads(qs),{'Referer':'https://contact.bol.wo.cn/market','Origin':'https://contact.bol.wo.cn'}),body:'{}'});
     let n=0;if(cnt&&cnt.code===200)n=Number((cnt.data&&cnt.data.raffleCount)||cnt.data||0);else out.push('抽奖次数查询失败('+(cnt&&(cnt.msg||cnt.code)||'无响应')+')');
     if(n>0){
       let prizes=[];
       for(let i=0;i<Math.min(n,3);i++){
         const qs2='id=12&channel=unicomTab&timeVerRan='+Date.now();
-        const {data:dr}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/promotion/home/raffleActivity/userRaffle?'+qs2,method:'POST',headers:Object.assign({},heads,sigHeads(qs2)),body:'{}'});
+        const {data:dr}=await httpJson({url:'https://backward.bol.wo.cn/prod-api/promotion/home/raffleActivity/userRaffle?'+qs2,method:'POST',headers:Object.assign({},heads,sigHeads(qs2),{'Referer':'https://contact.bol.wo.cn/market'}),body:'{}'});
         if(dr&&dr.code===200&&dr.data&&dr.data.prizesName)prizes.push(dr.data.prizesName);else break;
         await sleep(1000);
       }
@@ -838,11 +838,11 @@ async function wostoreFlow(acct,lines){
   const r1=await httpJson({url:'https://member.zlhz.wostore.cn/wcy_member/yunPhone/h5Awake/businessHall',method:'POST',headers:{'User-Agent':CONF.h5Ua,'Content-Type':'application/json','Origin':'https://h5forphone.wostore.cn'},body:JSON.stringify({cpId:'91002997',channelId:'ST-Zujian001-gs',ticket:t.ticket,env:'prod',transId:'S2ndpage1235+开福袋！+F1+CJDD00D0001+iphone_c@12.0801',qkActId:null})});
   const redirect=(r1.data&&r1.data.data&&r1.data.data.url)||'';
   const m=redirect.match(/(?:token|accessToken|ticket|code)=([^&]+)/)||(r1.data&&r1.data.data&&(r1.data.data.token||r1.data.data.accessToken)?[null,r1.data.data.token||r1.data.data.accessToken]:null);
-  if(!r1.data||(String(r1.data.code)!=='0'&&String(r1.data.code)!=='200')||!m){lines.push('☁️ 沃云手机: '+( /protocol|sign/.test(redirect)?'未开通业务，跳过':'登录失败('+(r1.data&&(r1.data.msg||r1.data.code)||'无响应')+(redirect?' 跳转:'+redirect.split('?')[0]:'')+')'));return;}
-  const first=decodeURIComponent(m[1]);
+  if(!r1.data||(String(r1.data.code)!=='0'&&String(r1.data.code)!=='200')){lines.push('☁️ 沃云手机: 登录失败('+(r1.data&&(r1.data.msg||r1.data.code)||'无响应')+')');return;}
+  const first=m?decodeURIComponent(m[1]):t.ticket;
   const r2=await httpJson({url:'https://uphone.wostore.cn/h5api/activity-service/user/login',method:'POST',headers:{'User-Agent':CONF.h5Ua,'Content-Type':'application/json','Origin':'https://uphone.wostore.cn','X-USR-TOKEN':first},body:JSON.stringify({identityType:'cloudPhoneLogin',code:first,channelId:'ST-Zujian001-gs',activityId:'Lottery_251201',device:'device'})});
   const ut=r2.data&&String(r2.data.code)==='200'&&r2.data.data&&r2.data.data.token;
-  if(!ut){lines.push('☁️ 沃云手机: 登录失败('+(r2.data&&(r2.data.msg||r2.data.code)||'无响应')+')');return;}
+  if(!ut){lines.push('☁️ 沃云手机: '+(!m?'未开通业务，跳过（开通后自动跑）':'登录失败('+(r2.data&&(r2.data.msg||r2.data.code)||'无响应')+')'));return;}
   const heads={'User-Agent':CONF.h5Ua,'Content-Type':'application/json','Origin':'https://uphone.wostore.cn','X-USR-TOKEN':ut};
   const out=[];
   const sign=await httpJson({url:'https://uphone.wostore.cn/h5api/activity-service/points/v1/sign',method:'POST',headers:heads,body:JSON.stringify({activityCode:'Points_Sign_2507'})});
