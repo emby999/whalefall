@@ -1,8 +1,8 @@
 #!name = QQ音乐 签到与金币领奖
-#!desc = QQ音乐每日签到、续期、抽奖；复查并领取已达标奖励。脚本来自 ZenmoFeiShi/Qx，鲸湾整理收录。
+#!desc = QQ音乐全部任务：签到、每日模块（任务中心/福利站/星愿礼券/旅程激励/月里程碑/月度好礼/臻享抽奖/乐迷守护上报）、金币中心与定时宝箱领奖、吃饭睡觉打卡、收藏关注行为任务、抽奖。每5分钟串行。
 #!author = TG@ZenMoFiShi
 #!update = 2026-12-24
 
-^https:\/\/u6\.y\.qq\.com\/cgi-bin\/musics\.fcg\?(?:[^&]*&)*_webcgikey=GetSignInSummary(?:_[A-Za-z0-9_]+)?(?:&|$) url script-request-body https://raw.githubusercontent.com/emby999/whalefall/main/qqmusic.js?v=2.0.1
+^https:\/\/u6\.y\.qq\.com\/cgi-bin\/musics\.fcg\?(?:[^&]*&)*_webcgikey=GetSignInSummary(?:_[A-Za-z0-9_]+)?(?:&|$) url script-request-body https://raw.githubusercontent.com/emby999/whalefall/main/qqmusic.js?v=2.4.0
 
 hostname = u6.y.qq.com
