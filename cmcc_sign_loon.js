@@ -1,5 +1,6 @@
 // 中国移动签到 Loon 版（多账号，含分身）
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次。
+// v2.3.16 灵犀探针改通知推送：抓到新接口立即推送域名+路径，任务运行时分条推送已抓完整清单，用户转发通知即可，不用翻日志。
 // v2.3.15 灵犀探针修复：旧版排除 qwhdhub/api/mark 活动接口、归属超30分钟进 _pending 任务看不见、域名只限 *.10086.cn，三处都可能漏抓。新版探针与抓参同入口全跑（不排除任何接口）、全局存一份不依赖归属、域名扩到移动相关域（10086.cn/chinamobile.com/139.com/cmcc.cn），命中弹通知。接口确认后写死打卡/领券并删探针。
 // v2.3.14 灵犀福利官周周领话费探针。
 // v2.3.12 Loon 四条任务行 argument 数组模式 sign 补 signOnly（此前 Loon 每日签到行也跑限时秒杀段，与 QX argument=sign 不一致）；异常格式化避免 [object Object]。
@@ -2405,7 +2406,7 @@ async function cmccTask(opts) {
 }
 
 
-// ===== 灵犀福利官探针 v2.3.15（接口确认后删除） =====
+// ===== 灵犀福利官探针 v2.3.16（接口确认后删除） =====
 function lxMask(text) {
     var t = String(text == null ? "" : text);
     t = t.replace(/1\d{10}/g, function (m) { return m.slice(0, 3) + "****" + m.slice(7); });
@@ -2427,6 +2428,17 @@ function lxBodyKeys(body) {
 }
 function lxSkip(url) {
     return /\.(js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|mp4|webp|map)(\?|$)/i.test(url);
+}
+function lxLine(x, i) {
+    var bk = x.body ? " bodyKeys=" + lxBodyKeys(x.body) : "";
+    return (i + 1) + ". " + x.method + " " + lxPath(x.url) + bk;
+}
+function lxNotifyList(list) {
+    // 分条推送完整清单（每条4个），避免单条通知太长被截断；用户转发通知即可
+    for (var i = 0; i < list.length; i += 4) {
+        var part = list.slice(i, i + 4).map(function (x, j) { return lxLine(x, i + j); }).join("\n");
+        try { $notify("灵犀探针清单 " + (Math.floor(i / 4) + 1) + "/" + Math.ceil(list.length / 4), "共" + list.length + "条，转发这条通知", part); } catch (e) {}
+    }
 }
 function lxStore(entry) {
     try {
@@ -2478,29 +2490,35 @@ function lxProbe(isResp) {
         return;
     }
     var headers = (typeof $request !== "undefined" && $request && $request.headers) || {};
+    var entry = { at: Date.now(), method: method, url: url, headers: headers, body: String(reqBody || "").slice(0, 8000) };
+    var isNew = true;
     try {
-        var nt = Number($prefs.valueForKey("cmcc_lx_notify_at") || 0);
-        if (Date.now() - nt > 60000) {
-            $prefs.setValueForKey(String(Date.now()), "cmcc_lx_notify_at");
-            $notify("灵犀探针已抓到", method + " " + lxPath(url).slice(0, 120), "日志搜 [probe] 灵犀 发回即可");
-        }
+        var prevList = JSON.parse($prefs.valueForKey("cmcc_lx_reqs") || "[]");
+        isNew = !prevList.some(function (x) { return (x.method + " " + lxPath(x.url)) === (method + " " + lxPath(url)); });
     } catch (e) {}
-    var key = lxStore({ at: Date.now(), method: method, url: url, headers: headers, body: String(reqBody || "").slice(0, 8000) });
+    var key = lxStore(entry);
+    if (isNew) {
+        // 抓到新接口立即推送域名+路径，用户转发通知即可，不用翻日志
+        try { $notify("灵犀探针抓到", method + " 转发这条通知", lxLine(entry, 0).slice(3)); } catch (e) {}
+    }
     cmccLog("[probe] 灵犀请求 " + method + " " + lxPath(url)
         + (reqBody ? " bodyKeys=" + lxBodyKeys(reqBody) + " body=" + lxMask(String(reqBody).slice(0, 400)) : "")
         + " 归属=" + (key && key !== "_pending" ? cmccMaskPhone(key) : "待认领"));
 }
 async function lingxiRunOne() {
-    var n = 0, hosts = {};
-    try { n = JSON.parse($prefs.valueForKey("cmcc_lx_reqs") || "[]").length; } catch (e) {}
+    var list = [], seen = {};
+    var add = function (arr) {
+        (Array.isArray(arr) ? arr : []).forEach(function (x) {
+            var sig = x.method + " " + lxPath(x.url);
+            if (!seen[sig]) { seen[sig] = 1; list.push(x); }
+        });
+    };
+    try { add(JSON.parse($prefs.valueForKey("cmcc_lx_reqs") || "[]")); } catch (e) {}
     var all = cmccAll();
-    Object.keys(all).forEach(function (k) {
-        var l = all[k] && all[k].lingxiReqs;
-        if (Array.isArray(l)) l.forEach(function (x) { var m = /^https?:\/\/([^\/]+)/.exec(x.url || ""); if (m) hosts[m[1]] = 1; });
-    });
-    try { JSON.parse($prefs.valueForKey("cmcc_lx_reqs") || "[]").forEach(function (x) { var m = /^https?:\/\/([^\/]+)/.exec(x.url || ""); if (m) hosts[m[1]] = 1; }); } catch (e) {}
-    if (!n) return "灵犀福利官 v2.3.15：探针未命中（域名不在 MITM 内或订阅没刷新），刷新重写后进灵犀页点去打卡，命中会弹通知";
-    return "灵犀福利官 v2.3.15：探针已抓 " + n + " 条，域名 " + Object.keys(hosts).join(",") + "，发 [probe] 灵犀 日志写死打卡";
+    Object.keys(all).forEach(function (k) { add(all[k] && all[k].lingxiReqs); });
+    if (!list.length) return "灵犀福利官 v2.3.16：探针未命中，刷新重写后进灵犀页点去打卡，抓到会直接推送通知";
+    lxNotifyList(list);
+    return "灵犀福利官 v2.3.16：探针已抓 " + list.length + " 条，完整域名+路径清单已分条推送通知，转发通知即可写死打卡";
 }
 
 function cmccRewrite() {
