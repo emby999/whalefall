@@ -1,6 +1,6 @@
 // 中国移动签到 Loon 版（多账号，含分身）
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次。
-// v2.3.16 灵犀探针改通知推送：抓到新接口立即推送域名+路径，任务运行时分条推送已抓完整清单，用户转发通知即可，不用翻日志。
+// v2.3.17 灵犀福利官写死：探针清单确认无专用打卡 POST，打卡=进当日指定活动页(canvas)+dailyLoginEvent 上报，话费券在 getProByActId。删探针推送/日志，抓参收窄 dev.coc 四路径存模板，每日签到重放模板打卡并查券状态，旧探针存储自动迁移后清除。
 // v2.3.15 灵犀探针修复：旧版排除 qwhdhub/api/mark 活动接口、归属超30分钟进 _pending 任务看不见、域名只限 *.10086.cn，三处都可能漏抓。新版探针与抓参同入口全跑（不排除任何接口）、全局存一份不依赖归属、域名扩到移动相关域（10086.cn/chinamobile.com/139.com/cmcc.cn），命中弹通知。接口确认后写死打卡/领券并删探针。
 // v2.3.14 灵犀福利官周周领话费探针。
 // v2.3.12 Loon 四条任务行 argument 数组模式 sign 补 signOnly（此前 Loon 每日签到行也跑限时秒杀段，与 QX argument=sign 不一致）；异常格式化避免 [object Object]。
@@ -2406,135 +2406,138 @@ async function cmccTask(opts) {
 }
 
 
-// ===== 灵犀福利官探针 v2.3.16（接口确认后删除） =====
-function lxMask(text) {
-    var t = String(text == null ? "" : text);
-    t = t.replace(/1\d{10}/g, function (m) { return m.slice(0, 3) + "****" + m.slice(7); });
-    t = t.replace(/([A-Za-z0-9_\-]{28,})/g, function (m) { return m.slice(0, 4) + "…(len=" + m.length + ")"; });
-    return t;
+// ===== 灵犀福利官周周领话费 v2.3.17 =====
+// 探针清单判定：无专用打卡 POST。打卡 = 进入当日指定活动页（canvas）+
+// GET /coc/web6/dailyLoginEvent/ 上报；话费券产品在
+// GET /coc3/coc3-market-activity/arrange/getProByActId，资格校验
+// checkActivityMutex。抓参只存这四个 dev.coc 请求模板（按号），
+// 每日签到时重放模板打卡并查券；旧探针存储迁移后清除。
+var LX_TPL_PATHS = [
+    { key: "dailyLogin", re: /\/coc\/web6\/dailyLoginEvent\// },
+    { key: "canvas", re: /\/coc3\/canvas\/rightsmarket-h5-canvas\/online\// },
+    { key: "pro", re: /\/coc3\/coc3-market-activity\/arrange\/getProByActId/ },
+    { key: "mutex", re: /\/coc3\/coc3-market-activity\/api\/activity\/checkActivityMutex/ }
+];
+function lxTplKey(url) {
+    if (!/^https:\/\/dev\.coc\.10086\.cn\//.test(url)) return "";
+    for (var i = 0; i < LX_TPL_PATHS.length; i++) if (LX_TPL_PATHS[i].re.test(url)) return LX_TPL_PATHS[i].key;
+    return "";
 }
-function lxPath(url) {
-    var u = String(url || "");
-    var q = u.indexOf("?");
-    var base = q >= 0 ? u.slice(0, q) : u;
-    if (q < 0) return base;
-    var names = u.slice(q + 1).split("&").map(function (p) { return p.split("=")[0]; }).filter(Boolean);
-    return base + "?" + names.join("&");
-}
-function lxBodyKeys(body) {
-    if (!body) return "";
-    try { var o = JSON.parse(body); if (o && typeof o === "object") return Object.keys(o).join(","); } catch (e) {}
-    return String(body).split("&").map(function (p) { return p.split("=")[0]; }).filter(Boolean).slice(0, 20).join(",");
-}
-function lxSkip(url) {
-    return /\.(js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|mp4|webp|map)(\?|$)/i.test(url);
-}
-function lxLine(x, i) {
-    var bk = x.body ? " bodyKeys=" + lxBodyKeys(x.body) : "";
-    return (i + 1) + ". " + x.method + " " + lxPath(x.url) + bk;
-}
-function lxNotifyList(list) {
-    // 分条推送完整清单（每条4个），避免单条通知太长被截断；用户转发通知即可
-    for (var i = 0; i < list.length; i += 4) {
-        var part = list.slice(i, i + 4).map(function (x, j) { return lxLine(x, i + j); }).join("\n");
-        try { $notify("灵犀探针清单 " + (Math.floor(i / 4) + 1) + "/" + Math.ceil(list.length / 4), "共" + list.length + "条，转发这条通知", part); } catch (e) {}
-    }
-}
-function lxStore(entry) {
-    try {
-        var all = cmccAll();
-        var key = "";
-        var last = all._lastCapture;
-        if (last && last.phone && all[last.phone]) key = last.phone;
-        if (!key) {
-            var ks = Object.keys(all).filter(function (k) { return k.charAt(0) !== "_"; });
-            if (ks.length === 1) key = ks[0];
-        }
-        var sig = entry.method + " " + lxPath(entry.url);
-        var push = function (list) {
-            list = (Array.isArray(list) ? list : []).filter(function (x) { return (x.method + " " + lxPath(x.url)) !== sig; });
-            list.push(entry);
-            return list.length > 60 ? list.slice(list.length - 60) : list;
-        };
-        // 全局一份：不依赖归属，任务里一定看得见（旧版超30分钟进 _pending，任务按号读不到，误报未抓到）
-        try {
-            var g = JSON.parse($prefs.valueForKey("cmcc_lx_reqs") || "[]");
-            $prefs.setValueForKey(JSON.stringify(push(g)), "cmcc_lx_reqs");
-        } catch (e) {}
-        if (key) {
-            var st = all[key] || {};
-            st.lingxiReqs = push(st.lingxiReqs);
-            all[key] = st;
-            $prefs.setValueForKey(JSON.stringify(all), CMCC_STORE);
-        }
-        return key;
-    } catch (e) { return ""; }
-}
-function lxProbe(isResp) {
+function lxCapture() {
     var url = (typeof $request !== "undefined" && $request && $request.url) || "";
-    if (!url || lxSkip(url)) return;
-    var method = String((typeof $request !== "undefined" && $request && $request.method) || "GET").toUpperCase();
-    var reqBody = (typeof $request !== "undefined" && $request && $request.body) || "";
-    // POST 无 body 是 header 规则触发，等 body 规则那次再记，避免重复且拿到 body
-    if (!isResp && method !== "GET" && !reqBody) return;
-    var sig = (isResp ? "R " : "Q ") + method + " " + lxPath(url);
-    try {
-        var prev = JSON.parse($prefs.valueForKey("cmcc_lx_lastlog") || "{}");
-        if (prev.sig === sig && Date.now() - Number(prev.at || 0) < 2000) return;
-        $prefs.setValueForKey(JSON.stringify({ sig: sig, at: Date.now() }), "cmcc_lx_lastlog");
-    } catch (e) {}
-    if (isResp) {
-        var status = (typeof $response !== "undefined" && $response && ($response.status || $response.statusCode)) || "";
-        var rbody = (typeof $response !== "undefined" && $response && $response.body) || "";
-        cmccLog("[probe] 灵犀响应 " + method + " " + lxPath(url) + " -> " + status + " " + lxMask(String(rbody).slice(0, 600)));
-        return;
+    var key = lxTplKey(url);
+    if (!key) return;
+    var all = cmccAll();
+    var phone = "";
+    var last = all._lastCapture;
+    if (last && last.phone && all[last.phone]) phone = last.phone;
+    if (!phone) {
+        var ks = Object.keys(all).filter(function (k) { return k.charAt(0) !== "_"; });
+        if (ks.length === 1) phone = ks[0];
     }
-    var headers = (typeof $request !== "undefined" && $request && $request.headers) || {};
-    var entry = { at: Date.now(), method: method, url: url, headers: headers, body: String(reqBody || "").slice(0, 8000) };
-    var isNew = true;
-    try {
-        var prevList = JSON.parse($prefs.valueForKey("cmcc_lx_reqs") || "[]");
-        isNew = !prevList.some(function (x) { return (x.method + " " + lxPath(x.url)) === (method + " " + lxPath(url)); });
-    } catch (e) {}
-    var key = lxStore(entry);
-    if (isNew) {
-        // 抓到新接口立即推送域名+路径，用户转发通知即可，不用翻日志
-        try { $notify("灵犀探针抓到", method + " 转发这条通知", lxLine(entry, 0).slice(3)); } catch (e) {}
-    }
-    cmccLog("[probe] 灵犀请求 " + method + " " + lxPath(url)
-        + (reqBody ? " bodyKeys=" + lxBodyKeys(reqBody) + " body=" + lxMask(String(reqBody).slice(0, 400)) : "")
-        + " 归属=" + (key && key !== "_pending" ? cmccMaskPhone(key) : "待认领"));
+    if (!phone) return; // 多号且无法归属时不存，防串号；冷启动进签到页认领后再进灵犀页
+    var st = all[phone] || {};
+    st.lingxiTpl = st.lingxiTpl || {};
+    st.lingxiTpl[key] = { url: url, headers: ($request && $request.headers) || {}, at: Date.now() };
+    all[phone] = st;
+    $prefs.setValueForKey(JSON.stringify(all), CMCC_STORE);
 }
-async function lingxiRunOne() {
-    var list = [], seen = {};
-    var add = function (arr) {
+function lxMigrate(st) {
+    // 旧探针存储（lingxiReqs / cmcc_lx_reqs）里的完整请求迁成模板，随后清除探针数据
+    st.lingxiTpl = st.lingxiTpl || {};
+    var take = function (arr) {
         (Array.isArray(arr) ? arr : []).forEach(function (x) {
-            var sig = x.method + " " + lxPath(x.url);
-            if (!seen[sig]) { seen[sig] = 1; list.push(x); }
+            var k = x && lxTplKey(String(x.url || ""));
+            if (k && !st.lingxiTpl[k]) st.lingxiTpl[k] = { url: x.url, headers: x.headers || {}, at: x.at || 0 };
         });
     };
-    try { add(JSON.parse($prefs.valueForKey("cmcc_lx_reqs") || "[]")); } catch (e) {}
-    var all = cmccAll();
-    Object.keys(all).forEach(function (k) { add(all[k] && all[k].lingxiReqs); });
-    if (!list.length) return "灵犀福利官 v2.3.16：探针未命中，刷新重写后进灵犀页点去打卡，抓到会直接推送通知";
-    lxNotifyList(list);
-    return "灵犀福利官 v2.3.16：探针已抓 " + list.length + " 条，完整域名+路径清单已分条推送通知，转发通知即可写死打卡";
+    take(st.lingxiReqs);
+    try { take(JSON.parse($prefs.valueForKey("cmcc_lx_reqs") || "[]")); } catch (e) {}
+    if (st.lingxiReqs) delete st.lingxiReqs;
+    try { $prefs.setValueForKey("", "cmcc_lx_reqs"); $prefs.setValueForKey("", "cmcc_lx_lastlog"); } catch (e) {}
+    return st.lingxiTpl;
+}
+function lxFreshUrl(url) {
+    var u = String(url || "");
+    if (/[?&]t=/.test(u)) u = u.replace(/([?&]t=)[^&]*/, "$1" + Date.now());
+    return u;
+}
+async function lxReplay(tpl) {
+    var headers = {};
+    var src = (tpl && tpl.headers) || {};
+    Object.keys(src).forEach(function (k) {
+        if (/^(host|content-length|connection)$/i.test(k)) return;
+        headers[k] = src[k];
+    });
+    var res = await $task.fetch({ url: lxFreshUrl(tpl.url), method: "GET", headers: headers });
+    var json = null;
+    try { json = JSON.parse(res.body || ""); } catch (e) {}
+    return { status: res.statusCode, json: json, body: String(res.body || "") };
+}
+function lxCouponLines(json) {
+    var found = [], seen = {};
+    var walk = function (o, depth) {
+        if (!o || typeof o !== "object" || depth > 8 || found.length >= 6) return;
+        if (Array.isArray(o)) { o.forEach(function (x) { walk(x, depth + 1); }); return; }
+        var name = String(o.productName || o.name || o.title || o.goodsName || "");
+        if (name && /话费/.test(name) && !seen[name]) {
+            seen[name] = 1;
+            var st = o.status != null ? o.status : (o.state != null ? o.state : (o.stock != null ? "库存" + o.stock : ""));
+            found.push(name + (st !== "" ? "(" + st + ")" : ""));
+        }
+        Object.keys(o).forEach(function (k) { walk(o[k], depth + 1); });
+    };
+    walk(json, 0);
+    return found;
+}
+async function lingxiRunOne() {
+    var st = cmccLoad();
+    var tpl = lxMigrate(st);
+    cmccSave(st);
+    if (!tpl.dailyLogin && !tpl.canvas) {
+        return "灵犀福利官：未抓到打卡模板，进 App 灵犀福利官页点去打卡一次后自动抓（之后每日自动打卡）";
+    }
+    var parts = [];
+    // 打卡：先进当日活动页，再 dailyLoginEvent 上报（与 App 内顺序一致）
+    if (tpl.canvas) {
+        try { await lxReplay(tpl.canvas); } catch (e) {}
+        await cmccSleep(600);
+    }
+    if (tpl.dailyLogin) {
+        try {
+            var r = await lxReplay(tpl.dailyLogin);
+            var code = r.json ? (r.json.resultCode != null ? r.json.resultCode : r.json.code) : null;
+            var msg = r.json ? String(r.json.msg || r.json.message || "") : "";
+            if (r.status === 200 && (code == null || code === 0 || code === "0")) parts.push("打卡上报成功");
+            else parts.push("打卡上报返回 " + (code != null ? code : "HTTP " + r.status) + (msg ? " " + msg.slice(0, 40) : ""));
+        } catch (e) { parts.push("打卡上报失败：" + cmccError(e)); }
+    } else {
+        parts.push("已进当日活动页（无 dailyLoginEvent 模板）");
+    }
+    if (tpl.mutex) { try { await lxReplay(tpl.mutex); } catch (e) {} }
+    // 领券：查话费券产品状态（满3/5/7天解锁0.5/2/3元，解锁后在活动页领取）
+    if (tpl.pro) {
+        try {
+            var pr = await lxReplay(tpl.pro);
+            var coupons = lxCouponLines(pr.json);
+            parts.push(coupons.length ? "话费券：" + coupons.join("、") : "话费券状态未返回（满3/5/7天后活动页领）");
+        } catch (e) { parts.push("查券失败：" + cmccError(e)); }
+    }
+    return "灵犀福利官：" + parts.join("，");
 }
 
 function cmccRewrite() {
     var url = (typeof $request !== "undefined" && $request && $request.url) || "";
     if (typeof $response !== "undefined" && $response) {
         try { cmccOnResponse(); } catch (e) {}
-        try { lxProbe(true); } catch (e) {}
         return;
     }
     if (typeof $request !== "undefined" && $request) {
-        // 抓参和探针同入口全跑：QX 同类型只执行第一条，旧版靠规则顺序分流会漏（活动接口被排除/抢占）
         try {
             if (/\/qwhdsso\/appTokenLogin/i.test(url) || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url)) cmccOnRequestBody();
             else if (/\/qwhdhub\/api\/mark\//.test(url)) cmccOnRequestHeader();
+            else lxCapture();
         } catch (e) {}
-        try { lxProbe(false); } catch (e) {}
     }
 }
 
