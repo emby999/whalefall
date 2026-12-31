@@ -1,6 +1,6 @@
 /**
- * 拼多多多多果园 (App/微信小程序版) —— Quantumult X 双模式脚本 v1.0.13
- * v1.0.13: 水滴瓶探针打印 accumulate_water_vo/water_upper_limit_vo 全字段，清旧误报 saved
+ * 拼多多多多果园 (App/微信小程序版) —— Quantumult X 双模式脚本 v1.0.14
+ * v1.0.14: 删除全部探针日志（任务慢），保留版本号与水滴瓶探测/领取逻辑
  * v1.0.12: cron 启动打印版本号（绕 QX 旧脚本缓存，日志可确认实际版本）
  * v1.0.11: 水滴瓶排除 user_manor_info.water_amount（当前水滴）误报，探针打印 mission_list 明日到期项全部字段定位水滴瓶 mission
  * v1.0.10: 水滴瓶探测扩大到整个 window.rawData，字段名单扩充，探针日志打印顶层键/关键词路径/被拒候选
@@ -39,7 +39,7 @@ const CONF = {
   browseTimeBudgetMs: 18000,
 };
 
-const SCRIPT_VERSION = 'v1.0.13';
+const SCRIPT_VERSION = 'v1.0.14';
 
 const K = {
   cookie: 'pdd_manor_cookie',
@@ -417,30 +417,11 @@ function bottleFmtTime(ts) {
   return (sameDay ? '今日' : isTmr ? '明日' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + hh + ':' + mm;
 }
 
-function bottleDumpVo(name, obj) {
-  // 全字段探针（递归3层），token 类打码防日志泄漏
-  const seen = new Set();
-  const walk = (o, d) => {
-    if (!o || typeof o !== 'object') return o;
-    if (seen.has(o)) return '[circular]';
-    seen.add(o);
-    if (d > 3) return Array.isArray(o) ? '[array len=' + o.length + ']' : '[object keys=' + Object.keys(o).join(',') + ']';
-    if (Array.isArray(o)) return o.slice(0, 10).map(v => walk(v, d + 1));
-    const out = {};
-    for (const k of Object.keys(o)) {
-      if (k === '__rawData') continue;
-      out[k] = /token|cookie|sign/i.test(k) ? '[redacted]' : walk(o[k], d + 1);
-    }
-    return out;
-  };
-  try { console.log('[probe] bottle ' + name + '全字段: ' + JSON.stringify(walk(obj, 0)).slice(0, 2000)); } catch (e) {}
-}
 function bottleScan(info) {
   const AMT = ['bottle_amount','water_bag_amount','bag_amount','tomorrow_amount','next_day_amount','free_water_amount','stored_amount','store_amount','can_gain_amount','gain_amount','reward_amount','water_amount','amount','current_amount','stored_water','water_bag','bag_water','tomorrow_water','pending_amount','accumulated_amount','total_amount','value'];
   const TIME = ['next_available_time','available_time','can_gain_time','gain_time','draw_time','claim_time','unlock_time','next_gain_time','tomorrow_time','available_at','claim_at','expire_time','end_time','countdown','remain_time','remaining_time','left_time','wait_time','delay_time'];
   const root = (info && info.__rawData) || info;
-  try { console.log('[probe] bottle SSR顶层键: ' + Object.keys(root || {}).join(',')); } catch (e) {}
-  const cands = [], rejected = [], kwPaths = [], missionProbe = [];
+  const cands = [];
   const stack = [[root, 'rawData', 0]];
   const seen = new Set();
   let nodes = 0;
@@ -452,11 +433,6 @@ function bottleScan(info) {
     const keyStr = (path + ' ' + keys.join(' ')).toLowerCase();
     // strong 只看路径本身，不看子键名：user_manor_info 含 bag 子键时曾误报其 water_amount（当前水滴）
     const strong = /bottle|water_bag|waterbag|reservoir|tomorrow|next_day|free_water|water_store|stored_water/.test(path.toLowerCase());
-    if (strong && kwPaths.length < 20 && depth > 0) {
-      const prim = {};
-      for (const k of keys) { const v = obj[k]; if (v === null || typeof v !== 'object') prim[k] = v; }
-      kwPaths.push(path + ' ' + JSON.stringify(prim).slice(0, 300));
-    }
     let amt = 0, amtKey = '';
     for (const k of AMT) { const v = Number(obj[k]); if (Number.isFinite(v) && v > 0) { amt = v; amtKey = k; break; } }
     let claimAt = 0;
@@ -468,25 +444,6 @@ function bottleScan(info) {
     if (/water/.test(keyStr)) score += 1;
     if (claimAt) score += 3;
     if (ready) score += 2;
-    // 探针：mission_list 里明日到期/大额项打印全部原始字段，定位水滴瓶 mission
-    if (/mission_list\.\d+$/.test(path)) {
-      const exp = bottleNormTime(obj.expire_time) || bottleNormTime(obj.end_time);
-      const tomorrow = new Date(); tomorrow.setHours(24, 0, 0, 0);
-      if ((exp && exp <= tomorrow.getTime() + 86400000) || amt >= 100) {
-        const prim = {};
-        for (const k of keys) { const v = obj[k]; if (v === null || typeof v !== 'object') prim[k] = v; }
-        missionProbe.push({ amt, line: path + ' ' + JSON.stringify(prim).slice(0, 600) });
-      }
-    }
-    if (/user_manor_info$/.test(path)) {
-      const prim = {};
-      for (const k of keys) { const v = obj[k]; if (v === null || typeof v !== 'object') prim[k] = /token|cookie|sign/i.test(k) ? '[redacted]' : v; }
-      console.log('[probe] bottle user_manor_info字段: ' + JSON.stringify(prim).slice(0, 600));
-      console.log('[probe] bottle user_manor_info子键: ' + keys.filter(k => obj[k] && typeof obj[k] === 'object').join(','));
-    }
-    // SSR 无瓶字段、mission 明日项皆下单类：accumulate_water_vo 疑似储水，water_upper_limit_vo 疑似上限/瓶
-    if (/\.accumulate_water_vo$/.test(path)) bottleDumpVo('accumulate_water_vo', obj);
-    if (/\.water_upper_limit_vo$/.test(path)) bottleDumpVo('water_upper_limit_vo', obj);
     const mMission = /mission_list\.(\d+)/.exec(path);
     const mActivity = /activity_vo_map\.(\d+)/.exec(path);
     const genericAmt = ['water_amount','amount','current_amount','total_amount','value'].includes(amtKey);
@@ -495,8 +452,6 @@ function bottleScan(info) {
         cands.push({ amount: amt, claimAt, ready, score, path, amtKey,
           missionType: mMission ? Number(mMission[1]) : 0,
           activityId: mActivity ? Number(mActivity[1]) : 0 });
-      } else if (strong || score >= 3) {
-        rejected.push(path + ' amt=' + amt + '(' + amtKey + ') score=' + score + ' claimAt=' + claimAt + ' ready=' + ready);
       }
     }
     for (const k of keys) {
@@ -505,27 +460,19 @@ function bottleScan(info) {
       if (v && typeof v === 'object') stack.push([v, path + '.' + k, depth + 1]);
     }
   }
-  for (const l of kwPaths) console.log('[probe] bottle 关键词路径: ' + l);
-  for (const l of rejected.slice(0, 10)) console.log('[probe] bottle 被拒候选: ' + l);
-  missionProbe.sort((a, b) => b.amt - a.amt);
-  for (const m of missionProbe.slice(0, 15)) console.log('[probe] bottle mission明日项: ' + m.line);
   cands.sort((a, b) => b.score - a.score || b.amount - a.amount);
-  console.log('[probe] bottle 扫描节点=' + nodes + ' 候选=' + cands.length + (cands[0] ? ' 最优=' + JSON.stringify(cands[0]) : ''));
   return cands[0] || null;
 }
 async function bottleProbeAndClaim(info, state, lines) {
   let b = bottleScan(info);
   if (b) {
     pset(K.bottle, JSON.stringify(Object.assign({ seenAt: Date.now() }, b)));
-    console.log('[pdd_manor] bottle probe: ' + JSON.stringify(b));
   } else {
     try { b = JSON.parse(pget(K.bottle) || 'null'); } catch (e) { b = null; }
     // 清旧误报 saved：user_manor_info.water_amount 是当前水滴，不是水滴瓶
     if (b && (/user_manor_info$/.test(String(b.path || '')) || b.amtKey === 'water_amount')) {
-      console.log('[pdd_manor] bottle probe: 清除旧误报 saved ' + JSON.stringify(b));
       pset(K.bottle, ''); b = null;
     }
-    if (b) console.log('[pdd_manor] bottle probe: no field in SSR, using saved ' + JSON.stringify(b));
   }
   if (!b || !(b.amount > 0)) { lines.push('🍼 水滴瓶: 未探测到（浇水后下轮自动再探）'); return; }
   const due = b.ready || (b.claimAt && b.claimAt <= Date.now());
