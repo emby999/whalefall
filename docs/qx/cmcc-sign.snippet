@@ -1,14 +1,15 @@
 #!name = 中国移动签到
-#!desc = 中国移动签到+周三充值日+周末活动+AI豆任务/兑换/豆苗+限时秒杀+灵犀福利官周周领话费打卡v2.3.17，多账号，一个号一条通知。鲸落版。
+#!desc = 中国移动签到+周三充值日+周末活动+AI豆任务/兑换/豆苗+限时秒杀+灵犀福利官周周领话费打卡v2.3.18，多账号，一个号一条通知。鲸落版。
 #!author = TG@ZenMoFiShi
 #!update = 2026-12-31
 
-^https:\/\/wx\.10086\.cn\/qwhdhub\/api\/mark\/ url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.17
-^https:\/\/wx\.10086\.cn\/qwhdhub\/qwhdmark\/ url script-response-header https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.17
-^https:\/\/wx\.10086\.cn\/qwhdsso\/appTokenLogin url script-request-body https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.17
-^https:\/\/wx\.10086\.cn\/qwhdsso\/appTokenLogin url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.17
-^https:\/\/client\.app\.coc\.10086\.cn\/biz-orange\/LN\/.+autoLogin url script-request-body https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.17
-^https:\/\/client\.app\.coc\.10086\.cn\/biz-orange\/LN\/.+autoLogin url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.17
-^https:\/\/dev\.coc\.10086\.cn\/(coc\/web6\/dailyLoginEvent\/|coc3\/canvas\/rightsmarket-h5-canvas\/online\/|coc3\/coc3-market-activity\/(arrange\/getProByActId|api\/activity\/checkActivityMutex)) url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.17
+^https:\/\/wx\.10086\.cn\/qwhdhub\/api\/mark\/ url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.18
+^https:\/\/wx\.10086\.cn\/qwhdhub\/qwhdmark\/1021122301 url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.18
+^https:\/\/wx\.10086\.cn\/qwhdhub\/qwhdmark\/ url script-response-header https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.18
+^https:\/\/wx\.10086\.cn\/qwhdsso\/appTokenLogin url script-request-body https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.18
+^https:\/\/wx\.10086\.cn\/qwhdsso\/appTokenLogin url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.18
+^https:\/\/client\.app\.coc\.10086\.cn\/biz-orange\/LN\/.+autoLogin url script-request-body https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.18
+^https:\/\/client\.app\.coc\.10086\.cn\/biz-orange\/LN\/.+autoLogin url script-response-body https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.18
+^https:\/\/dev\.coc\.10086\.cn\/(coc\/web6\/dailyLoginEvent\/|coc3\/canvas\/rightsmarket-h5-canvas\/online\/|coc3\/coc3-market-activity\/(arrange\/getProByActId|api\/activity\/checkActivityMutex)) url script-request-header https://raw.githubusercontent.com/emby999/whalefall/main/cmcc_sign_loon.js?v=2.3.18
 
 hostname = wx.10086.cn, client.app.coc.10086.cn, dev.coc.10086.cn
