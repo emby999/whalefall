@@ -22,7 +22,7 @@ const $task = {
   }
 };
 // ===== 原脚本逻辑 =====
-const VERSION = '2.3.1';
+const VERSION = '2.4.0';
 const INTERVAL = 2000;
 const WINDOW_MS = 150000;
 const LOCK = 'qqmusic_loon_lock';
@@ -178,7 +178,7 @@ async function capture() {
             scene_id: taskList && taskList.param && taskList.param.ScenesID || old.scene_id || "2",
             updated_at: Date.now()
         };
-        for (const field of ['last_daily','last_refresh_day','lottery_daily','lottery_sign']) if (old[field]) data[field] = old[field];
+        for (const field of ['last_daily','last_refresh_day','lottery_daily','lottery_sign','daily_modules']) if (old[field]) data[field] = old[field];
         const changed = old.authst !== data.authst || old.refresh_key !== data.refresh_key;
         if (write(QK, data) === false) throw problem('登录状态保存失败');
         qlog("凭证", changed ? "登录材料已更新" : "登录材料已校验"); if (changed) $notify("QQ音乐","抓参完成","登录凭证已保存");
@@ -247,7 +247,7 @@ async function refreshKey(data) {
         if (result.refresh_key) data.refresh_key = result.refresh_key;
         data.updated_at = Date.now();
         const state = {};
-        for (const key of ['uin','authst','refresh_key','login_type','act_id','scene_id','updated_at','last_daily','lottery_daily','lottery_sign','last_refresh_day']) {
+        for (const key of ['uin','authst','refresh_key','login_type','act_id','scene_id','updated_at','last_daily','lottery_daily','lottery_sign','last_refresh_day','daily_modules']) {
             if (data[key] !== undefined) state[key] = data[key];
         }
         if (write(QK, state) === false) throw problem('续期成功但本机未保存','stop');
@@ -829,6 +829,182 @@ async function doMealSleep(data, stats) {
     }
 }
 
+
+// ===== 每日模块（参考 ShuiLiZe/QingLong QQ音乐签到.py）=====
+// 任务中心/福利站签到、星愿礼券/旅程激励、月里程碑/月度好礼、臻享抽奖、乐迷守护/任务上报。
+// 每天首轮串行跑一次；单模块失败只记异常，不拖垮整轮。
+async function signedData(data, module, method, param) {
+    const r = await appPost(data, method, {module, method, param: param || {}});
+    const node = r && r.req_0;
+    const d = node && node.data;
+    if (!node || number(node.code) !== 0 || !d || typeof d !== 'object') throw problem(method + ' 返回异常 code=' + number(node && node.code));
+    return d;
+}
+function retOf(d) { return number(d && (d.retCode !== undefined ? d.retCode : d.RetCode !== undefined ? d.RetCode : d.ret !== undefined ? d.ret : d.Ret)); }
+async function modTaskCenter(data) {
+    const q = await signedData(data, 'music.lvz.MuFest13TaskSvr', 'EveryDaySignLvzScore', {Cmd:'qry'});
+    if (retOf(q) === 20019) return '任务中心今日已签';
+    const r = await signedData(data, 'music.lvz.MuFest13TaskSvr', 'EveryDaySignLvzScore', {Cmd:'get'});
+    if (retOf(r) === 0) return '任务中心签到成功';
+    if (retOf(r) === 20019) return '任务中心今日已签';
+    throw problem('任务中心签到 ret=' + retOf(r));
+}
+async function modVipSign(data) {
+    const now = new Date(Date.now() + 28800000);
+    const month = now.getUTCFullYear() * 100 + now.getUTCMonth() + 1;
+    const d = await signedData(data, 'music.vipcgi.RenewalPlaySignInCgi', 'GetMonthSignInData', {month});
+    const days = Array.isArray(d.days) ? d.days : [];
+    if (days.some(x => number(x.day) === now.getUTCDate() && number(x.signInStatus) === 2)) return '福利站今日已签';
+    const r = await signedData(data, 'music.vipcgi.RenewalPlaySignInCgi', 'RenewalPlaySignIn', {});
+    if (retOf(r) === 14822150) return '福利站今日已签';
+    const gift = text(r.todayIncentive && (r.todayIncentive.incentiveName || r.todayIncentive.name));
+    return '福利站签到成功' + (gift ? '（' + gift + '）' : '');
+}
+async function modCouponIncentives(data) {
+    const out = [];
+    let season = 7;
+    try {
+        const s = await signedData(data, 'music.vipcgi.StarWishTaskCgi', 'ListStarWishTask', {source:'renewalplay_station'});
+        if (number(s.seasonID || s.seasonId)) season = number(s.seasonID || s.seasonId);
+    } catch (_) {}
+    const info = await signedData(data, 'music.vipcgi.VipRenewalCouponCgi', 'QueryVipRenewCouponInfo', {});
+    const coupons = info.couponInfos || info.couponList || info.coupons || [];
+    const ready = coupons.filter(c => number(c.status) === 1).slice(0, 4);
+    let got = 0;
+    for (const c of ready) {
+        const id = c.couponID || c.couponId || c.id;
+        if (!id) continue;
+        const r = await signedData(data, 'music.vipcgi.VipRenewalCouponCgi', 'ClaimVipRenewCoupon', {couponID:id});
+        if ([0, 14816772, null].includes(retOf(r))) got++;
+        await sleepMs(600);
+    }
+    out.push(got ? '星愿礼券领 ' + got + ' 张' : '星愿礼券无待领');
+    try {
+        const d = await signedData(data, 'music.vipcgi.StarWishLotteryCgi', 'GetIncentives', {seasonID:season});
+        const items = d.incentives || d.list || [];
+        const n = items.filter(i => number(i.status) === 1).length;
+        if (n) {
+            const r = await signedData(data, 'music.vipcgi.StarWishLotteryCgi', 'ClaimIncentives', {seasonID:season});
+            out.push([0, null].includes(retOf(r)) ? '旅程激励领 ' + n + ' 档' : '旅程激励 ret=' + retOf(r));
+        } else out.push('旅程激励无待领');
+    } catch (e) { out.push('旅程激励跳过'); }
+    return out.join('，');
+}
+async function modMonth(data) {
+    const out = [];
+    const now = new Date(Date.now() + 28800000);
+    const month = now.getUTCFullYear() * 100 + now.getUTCMonth() + 1;
+    try {
+        const d = await signedData(data, 'music.vipcgi.RenewalPlaySignInCgi', 'GetMonthSignInMilestoneIncentive', {month});
+        const items = d.milestoneIncentive || d.incentives || d.list || [];
+        const ready = items.filter(i => number(i.incentiveStatus !== undefined ? i.incentiveStatus : i.status) === 1);
+        if (ready.length) {
+            const sign = await signedData(data, 'music.vipcgi.RenewalPlaySignInCgi', 'GetMonthSignInData', {month});
+            const signedDays = (sign.days || []).filter(x => number(x.signInStatus) === 2).length;
+            const need = Math.max(...ready.map(i => number(i.signInDay) || 0), 28);
+            if (signedDays >= need) {
+                await signedData(data, 'music.vipcgi.RenewalPlaySignInCgi', 'ClaimMilestoneIncentive', {month, signInDay:signedDays});
+                out.push('月里程碑已领');
+            } else out.push('月里程碑未达 ' + need + ' 天');
+        } else out.push('月里程碑无待领');
+    } catch (e) { out.push('月里程碑跳过'); }
+    try {
+        const d = await signedData(data, 'music.vipcgi.VipRenewalMonthGiftCgi', 'QueryVipRenewalMonthlyGiftPool', {});
+        const pools = Array.isArray(d.giftPools) ? d.giftPools : (d.poolStatus !== undefined ? [d] : []);
+        const claimable = pools.filter(p => number(p.poolStatus) === 3 && number(p.gift && p.gift.availableStock) > 0).slice(0, 2);
+        let got = 0;
+        for (const p of claimable) {
+            const r = await signedData(data, 'music.vipcgi.VipRenewalMonthGiftCgi', 'ReceiveVipRenewalMonthlyGift', {giftPoolType:p.poolType, tab:'cjhy'});
+            if ([0, null].includes(retOf(r))) got++;
+        }
+        out.push(got ? '月度好礼领 ' + got + ' 个' : '月度好礼无可领');
+    } catch (e) { out.push('月度好礼跳过'); }
+    return out.join('，');
+}
+async function modVipLottery(data) {
+    const d = await signedData(data, 'music.vipcgi.VipRenewalLotteryCgi', 'QueryVipRenewDrawInfo', {});
+    let chances = number(d.lotteryCount || d.drawCount || d.chance) || 0;
+    if (chances <= 0) return '臻享抽奖无次数';
+    const prizes = [];
+    for (let i = 0; i < Math.min(chances, 10); i++) {
+        const r = await signedData(data, 'music.vipcgi.VipRenewalLotteryCgi', 'DrawVipRenewActivity', {lotteryPageType:1});
+        if (![0, null].includes(retOf(r))) break;
+        prizes.push(text(r.prize && (r.prize.prizeName || r.prize.name)) || '已抽奖');
+        await sleepMs(600);
+    }
+    return prizes.length ? '臻享抽奖 ' + prizes.length + ' 次：' + prizes.join('、') : '臻享抽奖未确认';
+}
+async function fanMedals(data) {
+    const header = await signedData(data, 'music.medalHall.MedalHallHomepageSrv', 'GetHomepageHeader', {EncUin:'', IsQueryTabDetail:true, TabID:2, SupportCardStyle:true});
+    const medals = {};
+    for (const mod of (header.TabInfo && header.TabInfo.ModuleList) || []) {
+        let page = mod, cursor = mod.Style || {};
+        const seen = new Set();
+        while (true) {
+            for (const m of page.MedalList || []) if (m.MedalID && String(m.SubType) === '201') medals[String(m.MedalID)] = m.Name || String(m.MedalID);
+            if (!cursor.HasNext || !cursor.LastPos || seen.has(cursor.LastPos)) break;
+            seen.add(cursor.LastPos);
+            page = await signedData(data, 'music.medalHall.MedalHallHomepageSrv', 'GetModuleDetail', {EncUin:header.EncUin || '', ModuleID:mod.ModuleID, PageSize:20, LastPos:cursor.LastPos, SupportCardStyle:true});
+            cursor = page;
+        }
+    }
+    return medals;
+}
+async function modFan(data) {
+    const medals = await fanMedals(data);
+    const ids = Object.keys(medals);
+    if (!ids.length) return '乐迷无勋章';
+    let guard = 0, already = 0, unfollowed = 0, failed = 0, doneTasks = 0;
+    const reportable = ['share_song','share_medal','page_browsed','page_browsed_qq_group','calendar_reminder'];
+    for (const mid of ids) {
+        if (remaining() < 20000) { qlog('乐迷', '时间不足，剩余勋章下轮继续'); break; }
+        try {
+            const detail = await signedData(data, 'music.medalHall.MedalSignInSrv', 'GetSignInDetailPage', {MedalID:mid});
+            if (String(detail.HasSignIn) === '1') already++;
+            else {
+                await signedData(data, 'music.medalHall.MedalSignInSrv', 'SignIn', {MedalID:mid, NeedMedalFanValue:1, SignInMode:1});
+                const after = await signedData(data, 'music.medalHall.MedalSignInSrv', 'GetSignInDetailPage', {MedalID:mid});
+                if (String(after.HasSignIn) === '1') guard++; else failed++;
+            }
+        } catch (e) {
+            if (/44005/.test(errText(e))) { unfollowed++; continue; }
+            failed++;
+        }
+        try {
+            const tl = await signedData(data, 'music.medalHall.MedalTaskSrv', 'GetTaskList', {From:1, MedalID:mid});
+            const tasks = [];
+            for (const g of tl.Detail || []) if (Array.isArray(g.TaskList)) tasks.push(...g.TaskList);
+            for (const t of tasks) {
+                if (String(t.Status) === '2') continue;
+                const ty = String(t.TaskType || '');
+                try {
+                    if (ty === 'share_song' || ty === 'share_medal') {
+                        const need = Math.max(1, Math.min(12, (number(t.TotalTimes) || 1) - (number(t.AchievedTimes) || 0)));
+                        for (let i = 0; i < need; i++) { await signedData(data, 'music.medalHall.MedalTaskSrv', 'CgiReportCondition', {TaskType:ty, MedalID:mid, ExtInfoStr:t.ExtInfoStr || '{}'}); await sleepMs(200); }
+                        doneTasks++;
+                    } else if (reportable.includes(ty)) {
+                        await signedData(data, 'music.medalHall.MedalTaskSrv', 'CgiReportCondition', {TaskType:ty, MedalID:mid, ExtInfoStr:String(t.ExtInfoStr || '{}').replace('{medalID}', mid)});
+                        doneTasks++;
+                    } else if (ty === 'set_medal_role_ai_player_singer') {
+                        await signedData(data, 'music.aiPlayerCompanion.AiPlayerCompanionRoleSrv', 'SelectAiRole', {roleId:204, bizID:mid});
+                        doneTasks++;
+                    }
+                } catch (_) {}
+            }
+        } catch (_) {}
+    }
+    return '乐迷 ' + ids.length + ' 枚，守护 ' + guard + '，已守护 ' + already + '，上报任务 ' + doneTasks + ' 条' + (unfollowed ? '，未关注 ' + unfollowed : '') + (failed ? '，失败 ' + failed : '');
+}
+async function runDailyModules(data, stats) {
+    const mods = [['任务中心', modTaskCenter], ['福利站', modVipSign], ['星愿礼券/激励', modCouponIncentives], ['月里程碑/好礼', modMonth], ['臻享抽奖', modVipLottery], ['乐迷守护/任务', modFan]];
+    for (const [label, fn] of mods) {
+        if (remaining() < 15000) { qlog('每日模块', '时间不足，' + label + ' 起留到下轮'); return false; }
+        try { const r = await fn(data); stats.daily.push(r); qlog('每日模块', r); }
+        catch (e) { if (e.kind === 'stop' || e.kind === 'later') throw e; problemAt(stats, label, e); }
+    }
+    return true;
+}
+
 async function completeAllTasks(data,stats) {
     await queryTasks(data,stats);
     await doMealSleep(data,stats);
@@ -986,6 +1162,10 @@ async function run() {
                 stats.daily.push(await dailySign(data));
                 storeDay(data,'last_daily');
             } catch (e) { problemAt(stats,'签到',e); }
+        }
+        if (!today(data.daily_modules)) {
+            try { if (await runDailyModules(data,stats)) storeDay(data,'daily_modules'); }
+            catch (e) { problemAt(stats,'每日模块',e); }
         }
         try { await completeAllTasks(data,stats); }
         catch (e) { problemAt(stats,'任务列表',e); }
