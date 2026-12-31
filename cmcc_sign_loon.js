@@ -1,5 +1,6 @@
 // 中国移动签到 Loon 版（多账号，含分身）
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次。
+// v2.3.18 灵犀补活动页接口 wx.10086.cn/qwhdhub/qwhdmark/1021122301?channelId：抓模板（限此活动 ID，防签到页串模板），每日打卡重放顺序改为活动页→canvas→dailyLoginEvent→mutex→查券；响应抓参也存模板。
 // v2.3.17 灵犀福利官写死：探针清单确认无专用打卡 POST，打卡=进当日指定活动页(canvas)+dailyLoginEvent 上报，话费券在 getProByActId。删探针推送/日志，抓参收窄 dev.coc 四路径存模板，每日签到重放模板打卡并查券状态，旧探针存储自动迁移后清除。
 // v2.3.15 灵犀探针修复：旧版排除 qwhdhub/api/mark 活动接口、归属超30分钟进 _pending 任务看不见、域名只限 *.10086.cn，三处都可能漏抓。新版探针与抓参同入口全跑（不排除任何接口）、全局存一份不依赖归属、域名扩到移动相关域（10086.cn/chinamobile.com/139.com/cmcc.cn），命中弹通知。接口确认后写死打卡/领券并删探针。
 // v2.3.14 灵犀福利官周周领话费探针。
@@ -2406,21 +2407,25 @@ async function cmccTask(opts) {
 }
 
 
-// ===== 灵犀福利官周周领话费 v2.3.17 =====
-// 探针清单判定：无专用打卡 POST。打卡 = 进入当日指定活动页（canvas）+
-// GET /coc/web6/dailyLoginEvent/ 上报；话费券产品在
+// ===== 灵犀福利官周周领话费 v2.3.18 =====
+// 探针清单判定：无专用打卡 POST。打卡 = 先进灵犀活动页
+// wx.10086.cn/qwhdhub/qwhdmark/1021122301?channelId，再进当日指定
+// 活动页（canvas）+ GET /coc/web6/dailyLoginEvent/ 上报；话费券产品在
 // GET /coc3/coc3-market-activity/arrange/getProByActId，资格校验
-// checkActivityMutex。抓参只存这四个 dev.coc 请求模板（按号），
-// 每日签到时重放模板打卡并查券；旧探针存储迁移后清除。
+// checkActivityMutex。抓参只存这五个请求模板（按号，活动页限
+// 1021122301 防签到页串模板），每日签到时按序重放打卡并查券；
+// 旧探针存储迁移后清除。
 var LX_TPL_PATHS = [
-    { key: "dailyLogin", re: /\/coc\/web6\/dailyLoginEvent\// },
-    { key: "canvas", re: /\/coc3\/canvas\/rightsmarket-h5-canvas\/online\// },
-    { key: "pro", re: /\/coc3\/coc3-market-activity\/arrange\/getProByActId/ },
-    { key: "mutex", re: /\/coc3\/coc3-market-activity\/api\/activity\/checkActivityMutex/ }
+    { key: "mark", host: /^https:\/\/wx\.10086\.cn\//, re: /\/qwhdhub\/qwhdmark\/1021122301(?:[/?]|$)/ },
+    { key: "dailyLogin", host: /^https:\/\/dev\.coc\.10086\.cn\//, re: /\/coc\/web6\/dailyLoginEvent\// },
+    { key: "canvas", host: /^https:\/\/dev\.coc\.10086\.cn\//, re: /\/coc3\/canvas\/rightsmarket-h5-canvas\/online\// },
+    { key: "pro", host: /^https:\/\/dev\.coc\.10086\.cn\//, re: /\/coc3\/coc3-market-activity\/arrange\/getProByActId/ },
+    { key: "mutex", host: /^https:\/\/dev\.coc\.10086\.cn\//, re: /\/coc3\/coc3-market-activity\/api\/activity\/checkActivityMutex/ }
 ];
 function lxTplKey(url) {
-    if (!/^https:\/\/dev\.coc\.10086\.cn\//.test(url)) return "";
-    for (var i = 0; i < LX_TPL_PATHS.length; i++) if (LX_TPL_PATHS[i].re.test(url)) return LX_TPL_PATHS[i].key;
+    for (var i = 0; i < LX_TPL_PATHS.length; i++) {
+        if (LX_TPL_PATHS[i].host.test(url) && LX_TPL_PATHS[i].re.test(url)) return LX_TPL_PATHS[i].key;
+    }
     return "";
 }
 function lxCapture() {
@@ -2494,11 +2499,18 @@ async function lingxiRunOne() {
     var st = cmccLoad();
     var tpl = lxMigrate(st);
     cmccSave(st);
-    if (!tpl.dailyLogin && !tpl.canvas) {
+    if (!tpl.mark && !tpl.dailyLogin && !tpl.canvas) {
         return "灵犀福利官：未抓到打卡模板，进 App 灵犀福利官页点去打卡一次后自动抓（之后每日自动打卡）";
     }
     var parts = [];
-    // 打卡：先进当日活动页，再 dailyLoginEvent 上报（与 App 内顺序一致）
+    // 打卡：先灵犀活动页，再当日活动页，最后 dailyLoginEvent 上报（与 App 内顺序一致）
+    if (tpl.mark) {
+        try {
+            var mr = await lxReplay(tpl.mark);
+            parts.push(mr.status >= 200 && mr.status < 400 ? "活动页已进" : "活动页 HTTP " + mr.status);
+        } catch (e) { parts.push("活动页失败：" + cmccError(e)); }
+        await cmccSleep(600);
+    }
     if (tpl.canvas) {
         try { await lxReplay(tpl.canvas); } catch (e) {}
         await cmccSleep(600);
@@ -2511,7 +2523,7 @@ async function lingxiRunOne() {
             if (r.status === 200 && (code == null || code === 0 || code === "0")) parts.push("打卡上报成功");
             else parts.push("打卡上报返回 " + (code != null ? code : "HTTP " + r.status) + (msg ? " " + msg.slice(0, 40) : ""));
         } catch (e) { parts.push("打卡上报失败：" + cmccError(e)); }
-    } else {
+    } else if (tpl.canvas) {
         parts.push("已进当日活动页（无 dailyLoginEvent 模板）");
     }
     if (tpl.mutex) { try { await lxReplay(tpl.mutex); } catch (e) {} }
@@ -2530,6 +2542,7 @@ function cmccRewrite() {
     var url = (typeof $request !== "undefined" && $request && $request.url) || "";
     if (typeof $response !== "undefined" && $response) {
         try { cmccOnResponse(); } catch (e) {}
+        try { lxCapture(); } catch (e) {} // 灵犀活动页响应也存模板（请求规则未刷新时兜底）
         return;
     }
     if (typeof $request !== "undefined" && $request) {
