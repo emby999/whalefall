@@ -1,5 +1,6 @@
 // 中国移动签到 Loon 版（多账号，含分身）
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次。
+// v2.3.14 灵犀福利官周周领话费探针：*.10086.cn 请求/响应探针抓打卡接口（多号按最近抓参号归属，日志打码，模板存本机），每日签到模块报抓取状态；接口确认后写死打卡/领券并删探针。
 // v2.3.12 Loon 四条任务行 argument 数组模式 sign 补 signOnly（此前 Loon 每日签到行也跑限时秒杀段，与 QX argument=sign 不一致）；异常格式化避免 [object Object]。
 // v2.3.11 QX 任务分开：argument=sign 只跑签到+周三打卡+AI豆日常（不含周末抽奖/限时秒杀），wedgrab 只周三抢券，draw 只周末抽奖。
 // v2.3.10 多账号抓参修复：jwt/h5 等无手机号的抓参按最近抓参号归属，不再滞留 _pending 串到下一个号；通知节流按账号隔离，新号首次抓参必弹。
@@ -2356,6 +2357,10 @@ async function cmccRunOne(opts) {
     }
     if (!opts.drawOnly) { try { sections.push((await cmccTaskOne()).join("，")); }
     catch (e) { sections.push("签到失败：" + cmccError(e)); } }
+    if (opts.lingxi !== false && !opts.drawOnly) {
+        try { sections.push(await lingxiRunOne()); }
+        catch (e) { sections.push("灵犀福利官失败：" + cmccError(e)); }
+    }
     if (opts.wed) {
         try { sections.push((await runWed(cmccLoad())).join("，")); }
         catch (e) { sections.push("周三充值日失败：" + cmccError(e)); }
@@ -2398,15 +2403,94 @@ async function cmccTask(opts) {
     }
 }
 
+
+// ===== 灵犀福利官探针 v2.3.14（接口确认后删除） =====
+function lxMask(text) {
+    var t = String(text == null ? "" : text);
+    t = t.replace(/1\d{10}/g, function (m) { return m.slice(0, 3) + "****" + m.slice(7); });
+    t = t.replace(/([A-Za-z0-9_\-]{28,})/g, function (m) { return m.slice(0, 4) + "…(len=" + m.length + ")"; });
+    return t;
+}
+function lxPath(url) {
+    var u = String(url || "");
+    var q = u.indexOf("?");
+    var base = q >= 0 ? u.slice(0, q) : u;
+    if (q < 0) return base;
+    var names = u.slice(q + 1).split("&").map(function (p) { return p.split("=")[0]; }).filter(Boolean);
+    return base + "?" + names.join("&");
+}
+function lxBodyKeys(body) {
+    if (!body) return "";
+    try { var o = JSON.parse(body); if (o && typeof o === "object") return Object.keys(o).join(","); } catch (e) {}
+    return String(body).split("&").map(function (p) { return p.split("=")[0]; }).filter(Boolean).slice(0, 20).join(",");
+}
+function lxSkip(url) {
+    return /\.(js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|mp4|webp)(\?|$)/i.test(url)
+        || /\/qwhdsso\/appTokenLogin/i.test(url)
+        || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url)
+        || /\/qwhdhub\/api\/mark\//i.test(url);
+}
+function lxStore(entry) {
+    try {
+        var all = cmccAll();
+        var key = "_pending";
+        var last = all._lastCapture;
+        if (last && last.phone && all[last.phone] && Date.now() - Number(last.at || 0) < 1800000) key = last.phone;
+        var st = all[key] || {};
+        var list = Array.isArray(st.lingxiReqs) ? st.lingxiReqs : [];
+        var sig = entry.method + " " + lxPath(entry.url);
+        list = list.filter(function (x) { return (x.method + " " + lxPath(x.url)) !== sig; });
+        list.push(entry);
+        if (list.length > 40) list = list.slice(list.length - 40);
+        st.lingxiReqs = list;
+        all[key] = st;
+        $prefs.setValueForKey(JSON.stringify(all), CMCC_STORE);
+        return key;
+    } catch (e) { return ""; }
+}
+function lxProbe(isResp) {
+    var url = (typeof $request !== "undefined" && $request && $request.url) || "";
+    if (!url || lxSkip(url)) return;
+    var method = String((typeof $request !== "undefined" && $request && $request.method) || "GET").toUpperCase();
+    var reqBody = (typeof $request !== "undefined" && $request && $request.body) || "";
+    // POST 无 body 是 header 规则触发，等 body 规则那次再记，避免重复且拿到 body
+    if (!isResp && method !== "GET" && !reqBody) return;
+    var sig = (isResp ? "R " : "Q ") + method + " " + lxPath(url);
+    try {
+        var prev = JSON.parse($prefs.valueForKey("cmcc_lx_lastlog") || "{}");
+        if (prev.sig === sig && Date.now() - Number(prev.at || 0) < 2000) return;
+        $prefs.setValueForKey(JSON.stringify({ sig: sig, at: Date.now() }), "cmcc_lx_lastlog");
+    } catch (e) {}
+    if (isResp) {
+        var status = (typeof $response !== "undefined" && $response && ($response.status || $response.statusCode)) || "";
+        var rbody = (typeof $response !== "undefined" && $response && $response.body) || "";
+        cmccLog("[probe] 灵犀响应 " + method + " " + lxPath(url) + " -> " + status + " " + lxMask(String(rbody).slice(0, 600)));
+        return;
+    }
+    var headers = (typeof $request !== "undefined" && $request && $request.headers) || {};
+    var key = lxStore({ at: Date.now(), method: method, url: url, headers: headers, body: String(reqBody || "").slice(0, 8000) });
+    cmccLog("[probe] 灵犀请求 " + method + " " + lxPath(url)
+        + (reqBody ? " bodyKeys=" + lxBodyKeys(reqBody) + " body=" + lxMask(String(reqBody).slice(0, 400)) : "")
+        + " 归属=" + (key && key !== "_pending" ? cmccMaskPhone(key) : "待认领"));
+}
+async function lingxiRunOne() {
+    var st = cmccLoad();
+    var n = (st && Array.isArray(st.lingxiReqs)) ? st.lingxiReqs.length : 0;
+    if (!n) return "灵犀福利官：未抓到接口，进 App 灵犀福利官页点去打卡一次";
+    return "灵犀福利官：已抓 " + n + " 条接口（探针），发日志写死打卡";
+}
+
 function cmccRewrite() {
     if (typeof $response !== "undefined" && $response) {
         cmccOnResponse();
+        try { lxProbe(true); } catch (e) {}
         return;
     }
     if (typeof $request !== "undefined" && $request) {
         var url = $request.url || "";
         if (/\/qwhdsso\/appTokenLogin/i.test(url) || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url)) cmccOnRequestBody();
         else if (/\/qwhdhub\/api\/mark\//.test(url)) cmccOnRequestHeader();
+        else { try { lxProbe(false); } catch (e) {} }
     }
 }
 
