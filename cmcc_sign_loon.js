@@ -1,6 +1,7 @@
 // 中国移动签到 Loon 版（多账号，含分身）
 // 基于 ZenMoFiShi cmcc_sign 1.0.1-multi 适配 Loon。抓参：每个号（含分身）冷启动 App 后进签到页一次。
-// v2.3.14 灵犀福利官周周领话费探针：*.10086.cn 请求/响应探针抓打卡接口（多号按最近抓参号归属，日志打码，模板存本机），每日签到模块报抓取状态；接口确认后写死打卡/领券并删探针。
+// v2.3.15 灵犀探针修复：旧版排除 qwhdhub/api/mark 活动接口、归属超30分钟进 _pending 任务看不见、域名只限 *.10086.cn，三处都可能漏抓。新版探针与抓参同入口全跑（不排除任何接口）、全局存一份不依赖归属、域名扩到移动相关域（10086.cn/chinamobile.com/139.com/cmcc.cn），命中弹通知。接口确认后写死打卡/领券并删探针。
+// v2.3.14 灵犀福利官周周领话费探针。
 // v2.3.12 Loon 四条任务行 argument 数组模式 sign 补 signOnly（此前 Loon 每日签到行也跑限时秒杀段，与 QX argument=sign 不一致）；异常格式化避免 [object Object]。
 // v2.3.11 QX 任务分开：argument=sign 只跑签到+周三打卡+AI豆日常（不含周末抽奖/限时秒杀），wedgrab 只周三抢券，draw 只周末抽奖。
 // v2.3.10 多账号抓参修复：jwt/h5 等无手机号的抓参按最近抓参号归属，不再滞留 _pending 串到下一个号；通知节流按账号隔离，新号首次抓参必弹。
@@ -2404,7 +2405,7 @@ async function cmccTask(opts) {
 }
 
 
-// ===== 灵犀福利官探针 v2.3.14（接口确认后删除） =====
+// ===== 灵犀福利官探针 v2.3.15（接口确认后删除） =====
 function lxMask(text) {
     var t = String(text == null ? "" : text);
     t = t.replace(/1\d{10}/g, function (m) { return m.slice(0, 3) + "****" + m.slice(7); });
@@ -2425,26 +2426,35 @@ function lxBodyKeys(body) {
     return String(body).split("&").map(function (p) { return p.split("=")[0]; }).filter(Boolean).slice(0, 20).join(",");
 }
 function lxSkip(url) {
-    return /\.(js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|mp4|webp)(\?|$)/i.test(url)
-        || /\/qwhdsso\/appTokenLogin/i.test(url)
-        || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url)
-        || /\/qwhdhub\/api\/mark\//i.test(url);
+    return /\.(js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|mp4|webp|map)(\?|$)/i.test(url);
 }
 function lxStore(entry) {
     try {
         var all = cmccAll();
-        var key = "_pending";
+        var key = "";
         var last = all._lastCapture;
-        if (last && last.phone && all[last.phone] && Date.now() - Number(last.at || 0) < 1800000) key = last.phone;
-        var st = all[key] || {};
-        var list = Array.isArray(st.lingxiReqs) ? st.lingxiReqs : [];
+        if (last && last.phone && all[last.phone]) key = last.phone;
+        if (!key) {
+            var ks = Object.keys(all).filter(function (k) { return k.charAt(0) !== "_"; });
+            if (ks.length === 1) key = ks[0];
+        }
         var sig = entry.method + " " + lxPath(entry.url);
-        list = list.filter(function (x) { return (x.method + " " + lxPath(x.url)) !== sig; });
-        list.push(entry);
-        if (list.length > 40) list = list.slice(list.length - 40);
-        st.lingxiReqs = list;
-        all[key] = st;
-        $prefs.setValueForKey(JSON.stringify(all), CMCC_STORE);
+        var push = function (list) {
+            list = (Array.isArray(list) ? list : []).filter(function (x) { return (x.method + " " + lxPath(x.url)) !== sig; });
+            list.push(entry);
+            return list.length > 60 ? list.slice(list.length - 60) : list;
+        };
+        // 全局一份：不依赖归属，任务里一定看得见（旧版超30分钟进 _pending，任务按号读不到，误报未抓到）
+        try {
+            var g = JSON.parse($prefs.valueForKey("cmcc_lx_reqs") || "[]");
+            $prefs.setValueForKey(JSON.stringify(push(g)), "cmcc_lx_reqs");
+        } catch (e) {}
+        if (key) {
+            var st = all[key] || {};
+            st.lingxiReqs = push(st.lingxiReqs);
+            all[key] = st;
+            $prefs.setValueForKey(JSON.stringify(all), CMCC_STORE);
+        }
         return key;
     } catch (e) { return ""; }
 }
@@ -2468,29 +2478,45 @@ function lxProbe(isResp) {
         return;
     }
     var headers = (typeof $request !== "undefined" && $request && $request.headers) || {};
+    try {
+        var nt = Number($prefs.valueForKey("cmcc_lx_notify_at") || 0);
+        if (Date.now() - nt > 60000) {
+            $prefs.setValueForKey(String(Date.now()), "cmcc_lx_notify_at");
+            $notify("灵犀探针已抓到", method + " " + lxPath(url).slice(0, 120), "日志搜 [probe] 灵犀 发回即可");
+        }
+    } catch (e) {}
     var key = lxStore({ at: Date.now(), method: method, url: url, headers: headers, body: String(reqBody || "").slice(0, 8000) });
     cmccLog("[probe] 灵犀请求 " + method + " " + lxPath(url)
         + (reqBody ? " bodyKeys=" + lxBodyKeys(reqBody) + " body=" + lxMask(String(reqBody).slice(0, 400)) : "")
         + " 归属=" + (key && key !== "_pending" ? cmccMaskPhone(key) : "待认领"));
 }
 async function lingxiRunOne() {
-    var st = cmccLoad();
-    var n = (st && Array.isArray(st.lingxiReqs)) ? st.lingxiReqs.length : 0;
-    if (!n) return "灵犀福利官：未抓到接口，进 App 灵犀福利官页点去打卡一次";
-    return "灵犀福利官：已抓 " + n + " 条接口（探针），发日志写死打卡";
+    var n = 0, hosts = {};
+    try { n = JSON.parse($prefs.valueForKey("cmcc_lx_reqs") || "[]").length; } catch (e) {}
+    var all = cmccAll();
+    Object.keys(all).forEach(function (k) {
+        var l = all[k] && all[k].lingxiReqs;
+        if (Array.isArray(l)) l.forEach(function (x) { var m = /^https?:\/\/([^\/]+)/.exec(x.url || ""); if (m) hosts[m[1]] = 1; });
+    });
+    try { JSON.parse($prefs.valueForKey("cmcc_lx_reqs") || "[]").forEach(function (x) { var m = /^https?:\/\/([^\/]+)/.exec(x.url || ""); if (m) hosts[m[1]] = 1; }); } catch (e) {}
+    if (!n) return "灵犀福利官 v2.3.15：探针未命中（域名不在 MITM 内或订阅没刷新），刷新重写后进灵犀页点去打卡，命中会弹通知";
+    return "灵犀福利官 v2.3.15：探针已抓 " + n + " 条，域名 " + Object.keys(hosts).join(",") + "，发 [probe] 灵犀 日志写死打卡";
 }
 
 function cmccRewrite() {
+    var url = (typeof $request !== "undefined" && $request && $request.url) || "";
     if (typeof $response !== "undefined" && $response) {
-        cmccOnResponse();
+        try { cmccOnResponse(); } catch (e) {}
         try { lxProbe(true); } catch (e) {}
         return;
     }
     if (typeof $request !== "undefined" && $request) {
-        var url = $request.url || "";
-        if (/\/qwhdsso\/appTokenLogin/i.test(url) || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url)) cmccOnRequestBody();
-        else if (/\/qwhdhub\/api\/mark\//.test(url)) cmccOnRequestHeader();
-        else { try { lxProbe(false); } catch (e) {} }
+        // 抓参和探针同入口全跑：QX 同类型只执行第一条，旧版靠规则顺序分流会漏（活动接口被排除/抢占）
+        try {
+            if (/\/qwhdsso\/appTokenLogin/i.test(url) || /\/biz-orange\/LN\/.+\/autoLogin/i.test(url)) cmccOnRequestBody();
+            else if (/\/qwhdhub\/api\/mark\//.test(url)) cmccOnRequestHeader();
+        } catch (e) {}
+        try { lxProbe(false); } catch (e) {}
     }
 }
 
